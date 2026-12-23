@@ -82,7 +82,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - Define a table that holds an organization's rows with `tenantTable` (`src/storage/schema/tenant-table.ts`). It adds the non-null, indexed `organization_id` and row level security. Export the table from `src/storage/schema/index.ts`.
 - `test/storage/table-conventions.test.ts` fails on any other table that is not in its allow-list.
 - Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter.
-- Do not log a Drizzle error as it is: its message holds the query's parameters.
+- Do not log a Drizzle error as it is: its message holds the query's parameters. Nor a connection error: it names the host. `failureReason` in `src/storage/migrations.ts` returns what may be printed.
 
 **Migrations**
 
@@ -91,11 +91,12 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - `db:migrate` also refuses a migration older than the newest applied one. If `main` gained a migration while yours was open, delete yours (its SQL, snapshot and journal entry) and generate it again.
 - **A destructive migration (a drop, a rename, a narrower type) ships the code first, then migrates.** First release code that no longer uses the object, then migrate in a later pull request. An additive migration goes the other way: migrate, then release the code that needs it.
 - `pnpm dev` and the `db:*` commands refuse a database that is not on this machine (`src/storage/target.ts`). [README.md](README.md#hosted-development-database) has the exception for the hosted development project, which holds synthetic or fixture data only.
+- `db:migrate` prints what Postgres said only for SQLSTATE class 42, and a code for the rest. Give a `RAISE EXCEPTION` a code of that class with `USING ERRCODE`, and put no value in its text.
 - pg_cron exists only in the database `postgres`, not in the test databases. A migration that schedules a job must first check that the extension is there.
 
 **Tests**
 
-- `createTestDatabase()` (`test/storage/support/test-database.ts`) gives a test file a new, migrated database. Drop it in `afterAll`. It refuses a server on another machine.
+- `createTestDatabase()` (`test/storage/support/test-database.ts`) gives a test file a new, migrated database. Drop it in `afterAll`. It refuses a server on another machine, and a `DATABASE_URL` with a query or a fragment.
 - Supabase's API roles `anon`, `authenticated` and `service_role` get nothing: every table has row level security and no grant to them. For a new table, add a row in `beforeAll` of `test/storage/api-roles.test.ts`, which reads every table as `anon` and `authenticated`.
 
 ## Data rules

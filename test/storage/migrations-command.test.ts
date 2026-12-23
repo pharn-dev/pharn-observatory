@@ -29,6 +29,20 @@ describe("the migrations command", () => {
     expect(output).toMatch(/^Failed: ./);
     expect(output).not.toContain("hunter2");
   });
+
+  it.each([
+    "postgresql://someone:hunter2@127.0.0.1:1/postgres",
+    // An unescaped "/" ends the host, so postgres.js connects to what follows the "@" in this password.
+    "postgresql://someone:p@127.0.0.1:1/w0rd@db.example.com/postgres",
+  ])("prints only the code when it cannot connect to %s", async (url) => {
+    expect(await run(["status"], url)).toEqual({ code: 1, output: "Failed: error code ECONNREFUSED" });
+  });
+
+  it("prints a code when every address of localhost refuses", async () => {
+    const { code, output } = await run(["status"], "postgresql://someone:hunter2@localhost:1/postgres");
+    expect(code).toBe(1);
+    expect(output).toMatch(/^Failed: error code E[A-Z]+$/);
+  });
 });
 
 describe.skipIf(NO_DATABASE)("the migrations command with a database", () => {
@@ -37,6 +51,12 @@ describe.skipIf(NO_DATABASE)("the migrations command with a database", () => {
     database = await createTestDatabase({ migrate: false });
   }, SETUP_TIMEOUT);
   afterAll(() => database.drop());
+
+  it("prints only the code when Postgres refuses the connection", async () => {
+    const url = new URL(database.url);
+    url.pathname = "/no_such_database";
+    expect(await run(["status"], url.href)).toEqual({ code: 1, output: "Failed: error code 3D000" });
+  });
 
   it("applies, then has nothing to apply; status fails until then", { timeout: 30_000 }, async () => {
     const before = await run(["status"], database.url);

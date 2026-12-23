@@ -23,10 +23,11 @@ it("a command does not start on a hosted database without the settings for it", 
 
 it("a command runs on the development project, and an error does not show the project's ref", async () => {
   const { lines, print } = printer();
-  const command = vi.fn(() => Promise.reject(new Error(`getaddrinfo ENOTFOUND db.${DEV}.supabase.co`)));
+  const notFound = Object.assign(new Error(`getaddrinfo ENOTFOUND db.${DEV}.supabase.co`), { code: "ENOTFOUND" });
+  const command = vi.fn(() => Promise.reject(notFound));
   expect(await runOnDatabase(urlOf(DEV), print, command, ENV)).toBe(1);
   expect(command).toHaveBeenCalledWith(urlOf(DEV));
-  expect(lines).toEqual(["Failed: getaddrinfo ENOTFOUND db.<ref>.supabase.co"]);
+  expect(lines).toEqual(["Failed: error code ENOTFOUND"]);
 });
 
 it.each([

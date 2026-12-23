@@ -1,12 +1,7 @@
+import { failureReason } from "./migrations.js";
 import { refuseTarget } from "./target.js";
 
 export type Print = (line: string) => void;
-
-/** Drizzle's own message repeats the statement with its parameters. The cause holds what Postgres said. */
-function reason(error: unknown): string {
-  if (!(error instanceof Error)) return "unknown error";
-  return error.cause instanceof Error ? error.cause.message : error.message;
-}
 
 /**
  * Runs a `pnpm db:*` command on the database at `url` and returns its exit code: 1 without a URL, on an error, or when
@@ -30,9 +25,7 @@ export async function runOnDatabase(
     }
     return await command(url);
   } catch (error) {
-    // The driver names the host it could not reach, and the host holds the project's ref.
-    const message = reason(error);
-    print(`Failed: ${env.DEV_PROJECT_REF ? message.replaceAll(env.DEV_PROJECT_REF, "<ref>") : message}`);
+    print(`Failed: ${failureReason(error)}`);
     return 1;
   }
 }
