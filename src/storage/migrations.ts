@@ -21,6 +21,9 @@ interface Journal {
   readonly entries: readonly { readonly tag: string }[];
 }
 
+/** The runner refused to start. Its message holds only the names of migrations. */
+class RefusedError extends Error {}
+
 function stateOf(when: number, hash: string, appliedHash: string | undefined, newest: number): MigrationState {
   if (appliedHash !== undefined) return appliedHash === hash ? "applied" : "changed";
   return when > newest ? "pending" : "late";
@@ -71,9 +74,23 @@ export async function applyMigrations(url: string, folder = MIGRATIONS_FOLDER): 
     const { migrations } = await readStatus(client, folder);
     const refused = migrations.filter(({ state }) => state === "late" || state === "changed");
     if (refused.length > 0) {
-      throw new Error(`Nothing applied: ${refused.map(({ name, state }) => `${name} is ${state}`).join(", ")}`);
+      throw new RefusedError(`Nothing applied: ${refused.map(({ name, state }) => `${name} is ${state}`).join(", ")}`);
     }
     await migrate(drizzle(client), { migrationsFolder: folder });
     return migrations.filter(({ state }) => state === "pending").map(({ name }) => name);
   });
+}
+
+/**
+ * What may be printed about a failed run. An error's text can hold an address, an absolute path or a piece of the URL,
+ * so only two kinds are printed: this runner's own, and what Postgres said about a statement. The rest is its code.
+ */
+export function failureReason(error: unknown): string {
+  // Drizzle's own message repeats the statement with its parameters. The cause holds the error itself.
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  if (cause instanceof RefusedError) return cause.message;
+  // A refused connection is FATAL, and that text can name the address, the user or the database.
+  if (cause instanceof postgres.PostgresError && cause.severity === "ERROR") return cause.message;
+  const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
+  return typeof code === "string" ? `error code ${code}` : "unknown error";
 }

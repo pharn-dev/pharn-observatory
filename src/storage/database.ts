@@ -50,6 +50,7 @@ class OrganizationScope {
   }
 
   async insert<T extends TenantTable>(table: T, rows: NewRow<T>[]): Promise<void> {
+    if (rows.length === 0) return; // Drizzle throws on an empty list.
     const own = rows.map((row) => ({ ...row, organizationId: this.#organizationId }));
     await this.#drizzle.insert(table as TenantTable).values(own);
   }

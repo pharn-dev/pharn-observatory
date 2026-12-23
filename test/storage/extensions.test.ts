@@ -35,6 +35,19 @@ describe.skipIf(NO_DATABASE)("extensions", () => {
     await expect(client`select cron.unschedule('observatory-test') as done`).resolves.toEqual([{ done: true }]);
   });
 
+  it("leave a new function closed to Supabase's API roles, with the defaults Supabase itself sets", async () => {
+    await client`begin`;
+    try {
+      await client`create function public.probe() returns int language sql as 'select 1'`;
+      const granted = await client`
+        select role from unnest(array['anon', 'authenticated', 'service_role']) as role
+        where has_function_privilege(role, 'public.probe()', 'execute')`;
+      expect([...granted]).toEqual([]);
+    } finally {
+      await client`rollback`;
+    }
+  });
+
   it("let the role that migrates partition a table by time", { timeout: SETUP_TIMEOUT }, async () => {
     const database = await createTestDatabase();
     try {

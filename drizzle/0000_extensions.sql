@@ -20,8 +20,13 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Supabase grants every new table in public to its API roles. This service has no such API.
--- It holds for tables created by the role that runs the migrations.
+-- Supabase grants every new table, sequence and function in public to its API roles. This service has no such API.
+-- It holds for what the role that runs the migrations creates from here on.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role;
 --> statement-breakpoint
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role;
+--> statement-breakpoint
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role;
+--> statement-breakpoint
+-- Postgres itself lets every role execute a new function. Only a default for all schemas can take that back.
+ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;

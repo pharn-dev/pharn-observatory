@@ -69,7 +69,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - Define a table that holds an organization's rows with `tenantTable` (`src/storage/schema/tenant-table.ts`). It adds the non-null, indexed `organization_id` and row level security. Export the table from `src/storage/schema/index.ts`.
 - `test/storage/table-conventions.test.ts` fails on any other table that is not in its allow-list.
 - Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter.
-- Do not log a Drizzle error as it is: its message holds the query's parameters.
+- Do not log a Drizzle error as it is: its message holds the query's parameters. Nor a connection error: it names the host. `failureReason` in `src/storage/migrations.ts` returns what may be printed.
 
 **Migrations**
 
@@ -81,7 +81,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 
 **Tests**
 
-- `createTestDatabase()` (`test/storage/support/test-database.ts`) gives a test file a new, migrated database. Drop it in `afterAll`. It refuses a server on another machine.
+- `createTestDatabase()` (`test/storage/support/test-database.ts`) gives a test file a new, migrated database. Drop it in `afterAll`. It refuses a server on another machine, and a `DATABASE_URL` with a query or a fragment.
 
 ## Data rules
 
