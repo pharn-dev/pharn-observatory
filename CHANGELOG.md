@@ -9,3 +9,5 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Project scaffold: TypeScript on Node 24 with pnpm, the build, lint, format, typecheck and test commands, the source layout with its module boundary, and the decision log (CORE-1335).
 - CI on every pull request and on `main`: format check, lint, typecheck, build, tests with coverage, and Pharn Guard with an 80% diff coverage threshold (CORE-1336).
 - Weekly Dependabot updates for the npm packages (CORE-1336).
+- The service's own Postgres 17 on Supabase: a local and CI database, migrations with `db:generate`, `db:migrate` and `db:status`, and the extensions pg_trgm, pg_stat_statements, pg_cron and pg_partman (CORE-1337).
+- The tenant base: the `organizations` table, `tenantTable`, and queries that cannot be written without an organization id (CORE-1337).

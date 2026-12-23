@@ -45,10 +45,14 @@ jobs:
   test:
     name: Test and Pharn Guard
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10 # the target is 5; a slow pull of the database image is outside our control
     permissions:
       contents: read
       pull-requests: write # Pharn Guard's PR comment and its accept-label lookup
+    env:
+      # The local database of .env.example. Without it the tests fail in CI instead of skipping.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      SUPABASE_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +64,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The commands of a fresh clone (README.md, Database). db:status fails unless every migration is applied.
+      - run: pnpm db:start
+      - run: pnpm db:migrate
+      - run: pnpm db:status
       - run: pnpm test:coverage
       # The coverage file and the threshold are in .pharn/ci.yml. This step also runs after a failed one, so that a push
       # whose install or tests fail still removes a stale `pharn/accepted` label. The job stays failed.

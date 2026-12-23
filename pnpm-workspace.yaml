@@ -8,3 +8,9 @@ engineStrict: true
 strictPeerDependencies: true
 # Resolve only versions published at least a day ago (in minutes).
 minimumReleaseAge: 1440
+# Install scripts reviewed and refused. esbuild (through drizzle-kit) finds its binary without its script.
+allowBuilds:
+  esbuild: false
+# drizzle-kit lists this deprecated package but never loads it, and it brings an esbuild with an advisory.
+overrides:
+  "drizzle-kit>@esbuild-kit/esm-loader": "-"
