@@ -26,8 +26,8 @@
     {
       "idx": 3,
       "version": "7",
-      "when": 1798057472276,
-      "tag": "0003_deny_api_roles",
+      "when": 1798059960519,
+      "tag": "0003_migration_record_rls",
       "breakpoints": true
     }
   ]

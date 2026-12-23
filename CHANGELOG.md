@@ -14,4 +14,4 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The HTTP server with `/health` and `/health/ready`, settings checked at start, JSON logs with a request id, and a clean stop. `pnpm dev` runs all of it with one command (CORE-1338).
 - The `projects` table, and `pnpm db:seed` for a test organization with a test project (CORE-1338).
 - CI applies the migrations to the hosted development database after each merge to `main`, once that project exists. `pnpm dev` and the `db:*` commands refuse any other database that is not on this machine (CORE-1339).
-- Supabase's API roles can call no new function, and the record of migrations has row level security too. A test reads every table as `anon` and `authenticated` (CORE-1339).
+- Row level security on the record of migrations too, and a test that reads every table as `anon` and `authenticated` (CORE-1339).

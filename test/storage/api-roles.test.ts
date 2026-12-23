@@ -67,18 +67,4 @@ describe.skipIf(NO_DATABASE)("Supabase's API roles", () => {
     const open = (table: string) => `${grant(table)} alter table ${table} disable row level security;`;
     expect(await read(role, "public.organizations", open("public.organizations"))).toBe(1);
   });
-
-  it("may not call a new function", async () => {
-    const { client } = database;
-    await client.unsafe("begin");
-    try {
-      await client.unsafe("create function public.probe() returns int language sql as 'select 1'");
-      const callers = await client`
-        select role from unnest(${[...ROLES, "service_role"]}::text[]) as role
-        where has_function_privilege(role, 'public.probe()', 'execute')`;
-      expect([...callers]).toEqual([]);
-    } finally {
-      await client.unsafe("rollback");
-    }
-  });
 });

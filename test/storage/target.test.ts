@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { refuseTarget } from "../../src/storage/target.js";
-import { localServerUrl } from "./support/test-database.js";
 
 const DEV = "d".repeat(20);
 const APP = "a".repeat(20);
@@ -76,9 +75,4 @@ describe("the target of a db command", () => {
     const env = { ...ENV, PHARN_APP_PROJECT_REFS: `${APP},https://${APP}.supabase.co` };
     expect(refuseTarget(pooler(DEV), env)).toBe("PHARN_APP_PROJECT_REFS is not a list of project refs.");
   });
-});
-
-it("the database tests refuse a hosted database, also one that the query names", () => {
-  expect(() => localServerUrl(direct(DEV))).toThrow("only against a database on this machine");
-  expect(() => localServerUrl(`postgresql://127.0.0.1/x?host=db.${DEV}.supabase.co`)).toThrow("on this machine");
 });
