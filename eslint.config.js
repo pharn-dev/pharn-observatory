@@ -14,6 +14,12 @@ const MAY_IMPORT = {
 };
 
 /**
+ * A package, a Node built-in, or a relative path with ".." only at its start. Node and TypeScript can read any other
+ * spelling (an absolute path, a URL, an escape, a query) differently, so the rule refuses it.
+ */
+const PLAIN_IMPORT = /^(?:node:|\.\/|(?:\.\.\/)+)?[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/;
+
+/**
  * Resolves every relative import of a file in a layer and refuses a target outside the layers it may import, a file
  * directly under src included. It is a rule of its own because ESLint keeps only the last options given for a rule: a
  * second use of no-restricted-imports, such as one for a package, would switch the boundary off.
@@ -24,7 +30,7 @@ const moduleBoundary = {
     schema: [],
     messages: {
       denied: "src/{{layer}} may import only {{allowed}} (AGENTS.md, Module boundary).",
-      computed: "Write the path of a dynamic import as a plain string, so the module boundary can be checked.",
+      unclear: "Write a package name or a relative path with .. only at its start, as a plain string (AGENTS.md).",
     },
   },
   create(context) {
@@ -34,8 +40,8 @@ const moduleBoundary = {
 
     function check(node, source) {
       if (!source) return;
-      if (typeof source.value !== "string") {
-        context.report({ node, messageId: "computed" });
+      if (typeof source.value !== "string" || !PLAIN_IMPORT.test(source.value)) {
+        context.report({ node, messageId: "unclear" });
         return;
       }
       if (!/^\.{1,2}(?:\/|$)/.test(source.value)) return;

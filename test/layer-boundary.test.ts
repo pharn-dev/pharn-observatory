@@ -35,6 +35,11 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/storage/probe.ts", 'export type X = import("../env.js").X;'],
     ["src/api/probe.ts", 'export const x = await import("../env.js");'],
     ["src/api/probe.ts", 'import { x } from "../../test/x.js";'],
+    ["src/domain/probe.ts", 'import "/repo/src/api/x.js";'],
+    ["src/domain/probe.ts", 'import "file:///repo/src/api/x.js";'],
+    ["src/domain/probe.ts", 'import "../domain/%2e%2e/api/x.js";'],
+    ["src/domain/probe.ts", 'import "../domain//../api/x.js";'],
+    ["src/domain/probe.ts", 'import "typescript/../../src/api/x.js";'],
   ])("refuses in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(1);
   });
@@ -47,6 +52,8 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/domain/a/probe.ts", 'import { x } from "../x.js";'],
     ["src/domain/a/probe.ts", 'import { x } from "./api/x.js";'],
     ["src/domain/probe.ts", 'import { x } from "some-package/api/x.js";'],
+    ["src/domain/probe.ts", 'import { x } from "node:fs/promises";'],
+    ["src/domain/probe.ts", 'import { x } from "@scope/package/x.js";'],
   ])("allows in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(0);
   });

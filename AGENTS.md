@@ -28,7 +28,7 @@ Before you open a pull request, run build, lint, format:check, typecheck and tes
 | `src/domain`  | The product's rules and types, with no input or output | itself only                 |
 | `src/storage` | The database client, migrations and queries            | `src/domain`                |
 
-- `pnpm lint` enforces the table for relative imports of every kind, and `test/layer-boundary.test.ts` tests that rule.
+- `pnpm lint` enforces the table for relative imports of every kind, and `test/layer-boundary.test.ts` tests that rule. An import in a layer is a package name or a relative path with `..` only at its start; the rule refuses any other spelling.
 - The HTTP framework is used only in `src/api`, and the database library only in `src/storage`. Add the lint rule for each with the package.
 - No layer imports a file directly under `src`, or one outside it. The same rule refuses both.
 
