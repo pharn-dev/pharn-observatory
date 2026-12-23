@@ -1,0 +1,47 @@
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { beforeAll, describe, expect, it } from "vitest";
+import { UNREACHABLE_URL } from "./support/silent-postgres.js";
+
+/** `node dist/main.js`, as `pnpm start` runs it, with only these variables. */
+function start(env: Record<string, string>) {
+  const child = spawn(process.execPath, ["dist/main.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let err = "";
+  child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
+  return { child, lines: createInterface({ input: child.stdout }), exit: once(child, "close"), err: () => err };
+}
+
+describe("the server process", { timeout: 30_000 }, () => {
+  beforeAll(() => {
+    execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.build.json"]);
+  }, 60_000);
+
+  it("exits with 1 and names a required variable that is missing", async () => {
+    const { exit, err } = start({});
+    expect(await exit).toEqual([1, null]);
+    expect(err()).toContain("DATABASE_URL is not set");
+  });
+
+  it("serves without a database, says that it is not ready, and exits with 0 on SIGTERM", async () => {
+    const { child, lines, exit, err } = start({ DATABASE_URL: UNREACHABLE_URL, PORT: "0" });
+    const events: { event: string; port?: number }[] = [];
+    const listening = Promise.withResolvers<number>();
+    lines.on("line", (line) => {
+      const entry = JSON.parse(line) as (typeof events)[number];
+      events.push(entry);
+      if (entry.event === "listening") listening.resolve(entry.port ?? 0);
+    });
+    try {
+      const url = `http://127.0.0.1:${String(await listening.promise)}/health`;
+      expect((await fetch(url)).status).toBe(200);
+      expect((await fetch(`${url}/ready`)).status).toBe(503);
+      child.kill("SIGTERM");
+      expect(await exit).toEqual([0, null]);
+    } finally {
+      child.kill("SIGKILL");
+    }
+    expect(events.map(({ event }) => event)).toEqual(["listening", "request", "request", "stopping", "stopped"]);
+    expect(err()).toBe("");
+  });
+});

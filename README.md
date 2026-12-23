@@ -4,30 +4,43 @@ The Pharn observatory service. It takes production errors as metadata and matche
 
 It is a service of its own, with its own database. Its caller is pharn-api, which owns users, permissions and billing; the observatory has no user login.
 
-**Status:** early. The repository holds the project scaffold and the database, and no feature yet.
+**Status:** early. The server has its health endpoints and the database, and no feature yet.
 
-## Setup
+## Run
 
-You need the Node version in [.nvmrc](.nvmrc). pnpm comes through corepack, at the version pinned in `package.json`:
+You need Docker, running, and the Node version in [.nvmrc](.nvmrc). pnpm comes through corepack, at the version pinned in `package.json`:
 
 ```bash
 corepack enable
 pnpm install
+pnpm dev
 ```
+
+`pnpm dev` starts the database, applies the migrations, adds a test organization with a test project, and starts the server on port 4100. The first run also downloads the database image, and copies `.env.example` to `.env` when there is no `.env`. Then:
+
+```bash
+curl http://127.0.0.1:4100/health/ready
+```
+
+- `GET /health` answers 200 while the process runs.
+- `GET /health/ready` answers 200 when the database answers within 2 seconds, and 503 when it does not.
+
+Ctrl+C stops the server: open requests get 10 seconds to finish. The database keeps running until `pnpm db:stop`. With the database already up, `pnpm start` starts the server alone.
 
 To leave your global commands alone, skip `corepack enable` and write `corepack pnpm` in place of `pnpm`.
 
+### Variables
+
+The server checks them when it starts. It stops with exit code 1 and names each one that is missing or not valid.
+
+| Variable       | Required | What it is                                                                              |
+| -------------- | -------- | --------------------------------------------------------------------------------------- |
+| `DATABASE_URL` | yes      | The Postgres database, as a `postgresql://` URL. `pnpm dev` migrates and seeds this one |
+| `PORT`         | no       | The port on this machine that the server listens on; 4100 by default                    |
+
 ## Database
 
-You need Docker, running. The Supabase CLI comes with `pnpm install`.
-
-```bash
-cp .env.example .env
-pnpm db:start
-pnpm db:migrate
-```
-
-`pnpm db:start` starts Postgres 17 in the image Supabase uses, on port 54322. `pnpm db:migrate` applies every migration in `drizzle/`; a second run changes nothing. `pnpm db:status` shows what is applied, and `pnpm db:stop` stops the database and keeps its data.
+`pnpm db:start` starts Postgres 17 in the image Supabase uses, on port 54322. `pnpm db:migrate` applies every migration in `drizzle/`, and `pnpm db:seed` adds the test organization and project; a second run of either changes nothing. `pnpm db:status` shows what is applied, and `pnpm db:stop` stops the database and keeps its data.
 
 [AGENTS.md](AGENTS.md#database) has the rules for tables and migrations. A destructive migration ships the code first, then migrates.
 

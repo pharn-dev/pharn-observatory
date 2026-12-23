@@ -6,22 +6,25 @@ The observatory service: it takes production errors as metadata and matches them
 
 Without a global pnpm, write `corepack pnpm` in place of `pnpm`.
 
-| Command                              | What it does                                                    |
-| ------------------------------------ | --------------------------------------------------------------- |
-| `pnpm install`                       | Install the locked dependencies                                 |
-| `pnpm build`                         | Compile `src` to `dist`                                         |
-| `pnpm lint`                          | ESLint, the module boundary included; a warning fails           |
-| `pnpm format`                        | Rewrite files with Prettier                                     |
-| `pnpm format:check`                  | Fail on a file Prettier would change                            |
-| `pnpm typecheck`                     | Check the types of `src`, `test` and the Vitest config          |
-| `pnpm test`                          | Run the tests once                                              |
-| `pnpm test:coverage`                 | Run the tests and write `coverage/lcov.info`                    |
-| `pnpm db:start`                      | Start the local database (needs Docker)                         |
-| `pnpm db:stop`                       | Stop it and keep its data; add `--no-backup` to delete the data |
-| `pnpm db:generate --name <name>`     | Write a migration for what changed in `src/storage/schema`      |
-| `pnpm db:migrate`                    | Apply every pending migration to `DATABASE_URL`                 |
-| `pnpm db:status`                     | List each migration and its state; fail unless all are applied  |
-| `node scripts/check-action-pins.mjs` | Fail on a GitHub Action that is not pinned to a commit SHA      |
+| Command                              | What it does                                                          |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| `pnpm install`                       | Install the locked dependencies                                       |
+| `pnpm dev`                           | Start the database, migrate, seed and start the server (needs Docker) |
+| `pnpm start`                         | Build and start the server; the database must be up                   |
+| `pnpm build`                         | Compile `src` to `dist`                                               |
+| `pnpm lint`                          | ESLint, the module boundary included; a warning fails                 |
+| `pnpm format`                        | Rewrite files with Prettier                                           |
+| `pnpm format:check`                  | Fail on a file Prettier would change                                  |
+| `pnpm typecheck`                     | Check the types of `src`, `test` and the Vitest config                |
+| `pnpm test`                          | Run the tests once                                                    |
+| `pnpm test:coverage`                 | Run the tests and write `coverage/lcov.info`                          |
+| `pnpm db:start`                      | Start the local database (needs Docker)                               |
+| `pnpm db:stop`                       | Stop it and keep its data; add `--no-backup` to delete the data       |
+| `pnpm db:generate --name <name>`     | Write a migration for what changed in `src/storage/schema`            |
+| `pnpm db:migrate`                    | Apply every pending migration to `DATABASE_URL`                       |
+| `pnpm db:seed`                       | Add the test organization and project; a second run adds nothing      |
+| `pnpm db:status`                     | List each migration and its state; fail unless all are applied        |
+| `node scripts/check-action-pins.mjs` | Fail on a GitHub Action that is not pinned to a commit SHA            |
 
 Before you open a pull request, run build, lint, format:check, typecheck and test.
 
@@ -30,7 +33,7 @@ Before you open a pull request, run build, lint, format:check, typecheck and tes
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, as two jobs:
 
 - **Check and build:** `format:check`, `lint`, `typecheck` and `build`
-- **Test and Pharn Guard:** `db:start`, `db:migrate`, `db:status` and `test:coverage`, then Pharn Guard
+- **Test and Pharn Guard:** `pnpm dev` until `/health/ready` answers 200, at most 60 seconds, then `db:status`, `test:coverage` and Pharn Guard
 
 The database tests run in CI on every pull request: the run fails when `DATABASE_URL` is missing. On your machine they are skipped without it, and Pharn Guard then sees `src/storage` as uncovered.
 
@@ -57,8 +60,16 @@ The job names are required checks: rename one only together with `.github/rulese
 
 - `pnpm lint` enforces the table for relative imports of every kind, and `test/layer-boundary.test.ts` tests that rule. An import in a layer is a package name or a relative path with `..` only at its start; the rule refuses any other spelling.
 - The database library is used only in `src/storage`, and only `database.ts` and `migrations.ts` there open a connection. The same rule enforces both.
-- The HTTP framework is used only in `src/api`. Add it to `PACKAGE_RULES` in `eslint.config.js` with the package.
+- The HTTP framework is used only in `src/api`. The same rule enforces it.
+- The files directly under `src` put the layers together: `config.ts` reads the environment, `server.ts` starts and stops the service, `main.ts` is the process.
 - No layer imports a file directly under `src`, or one outside it. The same rule refuses both.
+
+## Server
+
+- **Routes:** register every route in `createApp` (`src/api/app.ts`) and nowhere else.
+- **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
+- **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
+- **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) give a test the API in its own process, the second on a new, migrated database.
 
 ## Database
 

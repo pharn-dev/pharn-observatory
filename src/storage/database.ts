@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -8,18 +9,29 @@ import type { TenantTable } from "./schema/tenant-table.js";
 export type Row<T extends TenantTable> = T["$inferSelect"];
 export type NewRow<T extends TenantTable> = Omit<T["$inferInsert"], "organizationId">;
 
-/** The service's database. It runs no query itself: each one goes through `forOrganization`. */
+/** The service's database. Each query goes through `forOrganization`; only `ping`, which reads no table, does not. */
 export class Database {
   readonly #client: postgres.Sql;
   readonly #drizzle: PostgresJsDatabase;
 
   constructor(url: string) {
-    this.#client = postgres(url);
+    // The driver would print a notice of the server to stdout, among the log lines.
+    this.#client = postgres(url, { onnotice: () => undefined });
     this.#drizzle = drizzle(this.#client);
   }
 
   forOrganization(organizationId: OrganizationId): OrganizationScope {
     return new OrganizationScope(this.#drizzle, organizationId);
+  }
+
+  /** Resolves when the database answers a query, and rejects when it has not within `timeoutMs`. */
+  async ping(timeoutMs: number): Promise<void> {
+    const signal = AbortSignal.timeout(timeoutMs);
+    // The signal alone sets no limit: the driver waits for a silent server to confirm the cancel.
+    const timeout = once(signal, "abort").then(() => {
+      signal.throwIfAborted();
+    });
+    await Promise.race([this.#client`select 1`.signal(signal), timeout]);
   }
 
   async close(): Promise<void> {

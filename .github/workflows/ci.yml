@@ -60,9 +60,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The commands of a fresh clone (README.md, Database). db:status fails unless every migration is applied.
-      - run: pnpm db:start
-      - run: pnpm db:migrate
+      # A fresh clone (README.md, Run) has no .env and no DATABASE_URL, so this step runs without them.
+      # The database and the server stay up for the steps below.
+      - name: One command starts the service within 60 seconds
+        run: |
+          env -u DATABASE_URL pnpm dev > "$RUNNER_TEMP/dev.log" 2>&1 &
+          curl --silent --show-error --fail --max-time 5 --retry 60 --retry-delay 1 --retry-max-time 60 --retry-all-errors \
+            http://127.0.0.1:4100/health/ready 2> "$RUNNER_TEMP/curl.log" ||
+            { tail -n 3 "$RUNNER_TEMP/curl.log"; cat "$RUNNER_TEMP/dev.log"; exit 1; }
+          echo " after $SECONDS s"
+      # Fails unless every migration is applied.
       - run: pnpm db:status
       - run: pnpm test:coverage
       # The coverage file and the threshold are in .pharn/ci.yml.
