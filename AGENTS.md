@@ -20,6 +20,8 @@ Without a global pnpm, write `corepack pnpm` in place of `pnpm`.
 
 Before you open a pull request, run build, lint, format:check, typecheck and test.
 
+CI (`.github/workflows/ci.yml`) runs the same commands and then Pharn Guard, which fails a pull request that weakens a test or whose changed lines in `src` are less than 80% covered (`.pharn/ci.yml`). The job names are required checks: rename one only together with `.github/rulesets/main.json`.
+
 ## Module boundary
 
 | Layer         | Holds                                                  | May import                  |
