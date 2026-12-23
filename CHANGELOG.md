@@ -11,5 +11,6 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Weekly Dependabot updates for the npm packages (CORE-1336).
 - The service's own Postgres 17 on Supabase: a local and CI database, migrations with `db:generate`, `db:migrate` and `db:status`, and the extensions pg_trgm, pg_stat_statements, pg_cron and pg_partman (CORE-1337).
 - The tenant base: the `organizations` table, `tenantTable`, and queries that cannot be written without an organization id (CORE-1337).
-- The HTTP server with `/health` and `/health/ready`, settings checked at start, JSON logs with a request id, and a clean stop. `pnpm dev` runs all of it with one command (CORE-1338).
+- The HTTP server with `/health` and `/health/ready`, settings checked at start, JSON logs with a request id, and a clean stop. An error outside a request ends it with one log line and exit code 1. `pnpm dev` runs all of it with one command (CORE-1338).
+- `pnpm dev`, `db:migrate`, `db:seed` and `db:status` refuse a database that is not on this machine (CORE-1338).
 - The `projects` table, and `pnpm db:seed` for a test organization with a test project (CORE-1338).

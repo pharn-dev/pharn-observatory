@@ -11,6 +11,7 @@ class FakeHost extends EventEmitter {
   err = "";
   readonly stdout = { write: (text: string) => (this.out += text) };
   readonly stderr = { write: (text: string) => (this.err += text) };
+  readonly exit = vi.fn<(code: number) => void>();
 
   constructor(env: NodeJS.ProcessEnv) {
     super();
@@ -59,4 +60,19 @@ it("answers an open request after a stop signal, then stops cleanly", { timeout:
   await postgres.close();
   expect(await exitCode).toBe(0);
   expect(host.events().map(({ event }) => event)).toEqual(["listening", "request", "stopping", "request", "stopped"]);
+});
+
+it("logs an error outside a request as one line without its message or stack, and exits with 1", async () => {
+  const host = new FakeHost({});
+  await runServer(host); // Stops at the missing setting. The handler is there before that.
+  host.err = "";
+  host.emit("uncaughtException", Object.assign(new TypeError("secret"), { code: "EPIPE" }));
+  expect(JSON.parse(host.err) as unknown).toEqual({
+    time: expect.any(String) as string,
+    level: "error",
+    event: "crashed",
+    error: "TypeError",
+    code: "EPIPE",
+  });
+  expect(host.exit).toHaveBeenCalledExactlyOnceWith(1);
 });

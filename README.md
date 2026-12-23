@@ -42,6 +42,8 @@ The server checks them when it starts. It stops with exit code 1 and names each 
 
 `pnpm db:start` starts Postgres 17 in the image Supabase uses, on port 54322. `pnpm db:migrate` applies every migration in `drizzle/`, and `pnpm db:seed` adds the test organization and project; a second run of either changes nothing. `pnpm db:status` shows what is applied, and `pnpm db:stop` stops the database and keeps its data.
 
+`pnpm dev`, `db:migrate`, `db:seed` and `db:status` refuse a database that is not on this machine. A `DATABASE_URL` exported in your shell wins over the one in `.env`. `pnpm start` also takes a database elsewhere.
+
 [AGENTS.md](AGENTS.md#database) has the rules for tables and migrations. A destructive migration ships the code first, then migrates.
 
 ## Test

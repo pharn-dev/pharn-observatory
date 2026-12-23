@@ -68,6 +68,7 @@ The job names are required checks: rename one only together with `.github/rulese
 
 - **Routes:** register every route in `createApp` (`src/api/app.ts`) and nowhere else.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
+- **Crashes:** `runServer` logs an error outside a request as one `crashed` line on stderr and exits with 1. Add no other `uncaughtException` handler.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
 - **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) give a test the API in its own process, the second on a new, migrated database.
 
@@ -88,6 +89,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - Never edit a migration that is on `main`: `db:migrate` refuses one that changed after it was applied.
 - `db:migrate` also refuses a migration older than the newest applied one. If `main` gained a migration while yours was open, delete yours (its SQL, snapshot and journal entry) and generate it again.
 - **A destructive migration (a drop, a rename, a narrower type) ships the code first, then migrates.** First release code that no longer uses the object, then migrate in a later pull request. An additive migration goes the other way: migrate, then release the code that needs it.
+- `pnpm dev` and the `db:*` commands refuse a database that is not on this machine (`src/storage/target.ts`).
 - `db:migrate` prints what Postgres said only for SQLSTATE class 42, and a code for the rest. Give a `RAISE EXCEPTION` a code of that class with `USING ERRCODE`, and put no value in its text.
 - pg_cron exists only in the database `postgres`, not in the test databases. A migration that schedules a job must first check that the extension is there.
 

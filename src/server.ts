@@ -13,10 +13,19 @@ export interface Host {
   readonly stdout: { write(text: string): unknown };
   readonly stderr: { write(text: string): unknown };
   on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  on(event: "uncaughtException", listener: (error: unknown) => void): unknown;
+  exit(code: number): unknown;
 }
 
 /** Runs the service until SIGINT or SIGTERM and returns its exit code: 0 only after a clean stop. */
 export async function runServer(host: Host): Promise<number> {
+  // An error that no request caught, unhandled rejections included. Node would print its message, stack and paths.
+  // On stderr, because a broken stdout is such an error; exit() comes at once, so a broken stderr cannot be the next.
+  host.on("uncaughtException", (error) => {
+    createLogger((line) => host.stderr.write(`${line}\n`)).error("crashed", describeError(error));
+    host.exit(1);
+  });
+
   const settings = readConfig(host.env);
   if ("problems" in settings) {
     host.stderr.write(`${settings.problems.join("\n")}\nFor local use, copy .env.example to .env.\n`);
