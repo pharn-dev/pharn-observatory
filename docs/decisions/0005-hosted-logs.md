@@ -27,7 +27,7 @@
 2. A request to the hosted service may take 3 seconds and is tried 3 times. It never follows a redirect, which could lead out of the EU.
 3. Lost lines are counted, and reported on stdout alone, at most once a minute.
 4. A stop gives the last lines 4 seconds, while the database closes. A stop takes no longer than before.
-5. An error that nothing catches is logged once, with the request id and the name and code of the error, and never its message or stack. After a flush of 4 seconds at most, the service exits with 1.
+5. An error that nothing catches is logged once, on stderr and in the hosted service, with the request id and the name and code of the error, and never its message or stack. The service then exits with 1, after a flush of 4 seconds at most. Without a hosted service it exits at once.
 
 ## Consequences
 

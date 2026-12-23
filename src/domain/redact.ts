@@ -6,8 +6,7 @@ const EVENTS = [
   "stopped",
   "stopped with requests cut off",
   "failed",
-  "uncaught exception",
-  "unhandled rejection",
+  "crashed",
   "hosted logs failed",
   "log check",
 ] as const;

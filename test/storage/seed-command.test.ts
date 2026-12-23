@@ -24,12 +24,15 @@ describe.skipIf(NO_DATABASE)("the seed command", () => {
   }, SETUP_TIMEOUT);
   afterAll(() => database.drop());
 
-  it("leaves one organization with one project, however often it runs", async () => {
-    for (let run = 1; run <= 2; run += 1) {
-      expect(await seed(database.url)).toEqual({
-        code: 0,
-        output: "The database has the organization org_test with the project project_test.",
-      });
+  it("leaves one organization with one project, however often it runs, also at the same time", async () => {
+    for (const runs of [4, 1]) {
+      const results = await Promise.all(Array.from({ length: runs }, () => seed(database.url)));
+      for (const result of results) {
+        expect(result).toEqual({
+          code: 0,
+          output: "The database has the organization org_test with the project project_test.",
+        });
+      }
       expect(await database.client`select id from organizations`).toEqual([{ id: "org_test" }]);
       expect(await database.client`select organization_id, id from projects`).toEqual([
         { organization_id: "org_test", id: "project_test" },

@@ -21,6 +21,7 @@ async function startServer(env: NodeJS.ProcessEnv, status = 200) {
     env: { ...env, ...(env.LOG_TOKEN && receiver.settings) },
     stdout: { write: (text: string) => (out += text) },
     stderr: { write: (text: string) => (err += text) },
+    exit: vi.fn<(code: number) => void>(),
   });
   const exitCode = runServer(host);
   await vi.waitFor(() => {
@@ -75,31 +76,29 @@ it("stops cleanly when the hosted service refuses the lines, and says so on stdo
   expect(err()).toBe("");
 });
 
-it.each([
-  ["uncaughtException", "uncaught exception"],
-  ["unhandledRejection", "unhandled rejection"],
-])("logs an %s once, without its message, and exits with 1", async (emitted, event) => {
+it("sends the line of a crash to the hosted service before it exits with 1", async () => {
   const { host, receiver, exitCode, lines, err } = await startServer({ ...SETTINGS, LOG_TOKEN: "x" });
-  host.emit(emitted, Object.assign(new TypeError("secret of ada@example.com"), { code: "ERR_X" }));
+  host.emit("uncaughtException", Object.assign(new TypeError("secret of ada@example.com"), { code: "ERR_X" }));
+  expect(host.exit).not.toHaveBeenCalled();
   // Neither a second error nor a stop signal during the flush changes anything.
   host.emit("uncaughtException", new Error("second"));
   host.emit("SIGTERM");
   expect(await exitCode).toBe(1);
+  expect(host.exit).toHaveBeenCalledExactlyOnceWith(1);
 
-  const crashes = lines().filter((line) => line.event !== "listening" && line.level === "error");
-  expect(crashes).toEqual([
-    { time: expect.any(String) as string, level: "error", event, error: "TypeError", code: "ERR_X" },
-  ]);
-  expect(receiver.lines().filter((line) => line.level === "error")).toMatchObject([{ event }]);
+  const crash = { level: "error", event: "crashed", error: "TypeError", code: "ERR_X" };
+  expect(JSON.parse(err())).toEqual({ time: expect.any(String) as string, ...crash });
+  expect(receiver.lines().filter((line) => line.level === "error")).toMatchObject([crash]);
   expect(JSON.stringify([lines(), receiver.lines()])).not.toContain("secret");
-  expect(err()).toBe("");
 });
 
 it("exits with 1 even when the crash cannot be logged", async () => {
   const { host, exitCode } = await startServer(SETTINGS);
-  host.stdout.write = () => {
+  host.stderr.write = () => {
     throw new Error("EPIPE");
   };
-  host.emit("unhandledRejection", "no error at all");
+  host.emit("uncaughtException", new Error("x"));
+  expect(host.exit).toHaveBeenCalledExactlyOnceWith(1);
+  host.emit("SIGTERM");
   expect(await exitCode).toBe(1);
 });

@@ -47,10 +47,7 @@ describe("the server process", { timeout: 30_000 }, () => {
     expect(err()).toBe("");
   });
 
-  it.each([
-    ["exception", "uncaught exception"],
-    ["rejection", "unhandled rejection"],
-  ])("logs an %s that nothing catches with its request id, sends it, and exits with 1", async (CRASH, event) => {
+  it.each(["exception", "rejection"])("logs an %s that nothing catches once, with its request id", async (CRASH) => {
     const receiver = await startLogReceiver();
     const { child, lines, exit, err } = start(
       { ...CALLER_SETTINGS, DATABASE_URL: UNREACHABLE_URL, PORT: "0", CRASH, ...receiver.settings },
@@ -72,12 +69,11 @@ describe("the server process", { timeout: 30_000 }, () => {
       child.kill("SIGKILL");
       await receiver.close();
     }
-    const crash = { level: "error", event, requestId, error: "TypeError" };
-    const crashes = (all: readonly Record<string, unknown>[]) => all.filter((line) => line.event === event);
-    expect(crashes(written.map((line) => JSON.parse(line) as Record<string, unknown>))).toMatchObject([crash]);
-    expect(crashes(receiver.lines())).toMatchObject([crash]);
-    expect(written.join()).not.toMatch(/secret-message|hunter2|at /);
-    expect(err()).toBe("");
+    const crash = { level: "error", event: "crashed", requestId, error: "TypeError" };
+    // One line is all that stderr has.
+    expect(JSON.parse(err())).toEqual({ time: expect.any(String) as string, ...crash });
+    expect(receiver.lines().filter(({ event }) => event === "crashed")).toMatchObject([crash]);
+    expect(written.join() + err()).not.toMatch(/secret-message|hunter2|crash\.ts/);
   });
 
   it.each([
@@ -97,5 +93,39 @@ describe("the server process", { timeout: 30_000 }, () => {
     const { exit, err } = start({ ...CALLER_SETTINGS, DATABASE_URL: UNREACHABLE_URL }, ["scripts/send-log-line.mjs"]);
     expect(await exit).toEqual([1, null]);
     expect(err()).toBe("LOG_TOKEN is not set.\n");
+  });
+
+  /** Starts the server, stops reading these outputs, as `| head -1` does, and sends a request, which it logs. */
+  async function breakOutputs(...outputs: ("stdout" | "stderr")[]) {
+    const { child, lines, exit, err } = start({ ...CALLER_SETTINGS, DATABASE_URL: UNREACHABLE_URL, PORT: "0" });
+    try {
+      const [line] = (await once(lines, "line")) as [string];
+      for (const output of outputs) {
+        child[output].destroy();
+        await once(child[output], "close");
+      }
+      const { port } = JSON.parse(line) as { port: number };
+      // The server may end before its answer arrives.
+      await fetch(`http://127.0.0.1:${String(port)}/health`).catch(() => undefined);
+      return { code: await exit, err: err() };
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }
+
+  it("ends with one log line, without a message or a stack, when stdout breaks", async () => {
+    const { code, err } = await breakOutputs("stdout");
+    expect(code).toEqual([1, null]);
+    expect(JSON.parse(err)).toEqual({
+      time: expect.any(String) as string,
+      level: "error",
+      event: "crashed",
+      error: "Error",
+      code: "EPIPE",
+    });
+  });
+
+  it("ends when stderr is broken as well", async () => {
+    expect((await breakOutputs("stdout", "stderr")).code).toEqual([1, null]);
   });
 });
