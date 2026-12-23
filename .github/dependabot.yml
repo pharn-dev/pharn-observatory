@@ -11,3 +11,21 @@ updates:
       actions:
         patterns:
           - "*"
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # Together: strictPeerDependencies refuses vitest without its matching @vitest/coverage-v8.
+      dev-dependencies:
+        dependency-type: development
+    ignore:
+      # TypeScript stays on 6.0.x until typescript-eslint supports a newer one (AGENTS.md, Dependencies).
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The types follow the Node major in package.json "engines".
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

@@ -25,6 +25,8 @@ pnpm test
 
 `pnpm test:coverage` also writes `coverage/lcov.info`. [AGENTS.md](AGENTS.md) lists every command.
 
+CI runs the checks and Pharn Guard on every pull request. [AGENTS.md](AGENTS.md#ci) says how to reproduce it.
+
 ## More
 
 - [AGENTS.md](AGENTS.md): commands, source layout, module boundary and data rules, for people and agents
