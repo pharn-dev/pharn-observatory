@@ -1,5 +1,6 @@
 import { runSeedCommand } from "../seed-command.js";
 
-process.exitCode = await runSeedCommand(process.env.DATABASE_URL, (line) => {
+const print = (line: string) => {
   console.log(line);
-});
+};
+process.exitCode = await runSeedCommand(process.env.DATABASE_URL, print, process.env);

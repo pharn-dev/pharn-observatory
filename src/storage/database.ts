@@ -9,6 +9,27 @@ import type { TenantTable } from "./schema/tenant-table.js";
 export type Row<T extends TenantTable> = T["$inferSelect"];
 export type NewRow<T extends TenantTable> = Omit<T["$inferInsert"], "organizationId">;
 
+// `prefer` and `allow` are missing: both fall back to a connection without encryption.
+const ENCRYPTED: unknown[] = ["require", "verify-ca", "verify-full"];
+
+/**
+ * Where the driver would connect for `url`, without connecting. Only the driver knows: the query can hold another host,
+ * port or user, and `new URL` finds another host in some URLs.
+ */
+export function connectionTarget(url: string) {
+  const { host, port, user, ssl, connection } = postgres(url).options;
+  return {
+    hosts: host,
+    ports: port,
+    user: typeof user === "string" ? user : "",
+    // An object holds the certificate of `sslrootcert`; the driver then insists on encryption.
+    encrypted: typeof ssl === "object" || ENCRYPTED.includes(ssl),
+    options: connection.options,
+  };
+}
+
+export type ConnectionTarget = ReturnType<typeof connectionTarget>;
+
 /** The service's database. Each query goes through `forOrganization`; only `ping`, which reads no table, does not. */
 export class Database {
   readonly #client: postgres.Sql;

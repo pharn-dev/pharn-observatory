@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { tablesWithoutOrganization } from "./support/catalog.js";
+import { allTables, tablesWithoutOrganization } from "./support/catalog.js";
 import { ddlToAdd } from "./support/schema-ddl.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 import { testNotes } from "./support/test-notes.js";
@@ -50,9 +50,7 @@ describe.skipIf(NO_DATABASE)("table conventions", () => {
   });
 
   it("switch on row level security, with no policy, for every table", async () => {
-    const open = await database.client`
-      select relname from pg_class
-      where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relrowsecurity`;
+    const open = (await allTables(database.client)).filter(({ rls, extension }) => !rls && !extension);
     expect(open).toHaveLength(0);
     expect(await database.client`select policyname from pg_policies where schemaname = 'public'`).toHaveLength(0);
   });
@@ -61,7 +59,8 @@ describe.skipIf(NO_DATABASE)("table conventions", () => {
     const granted = await database.client`
       select r.role, c.relname, p.privilege
       from pg_class c, unnest(${API_ROLES}::text[]) as r(role), unnest(${PRIVILEGES}::text[]) as p(privilege)
-      where c.relnamespace in ('public'::regnamespace, 'drizzle'::regnamespace) and c.relkind in ('r', 'p')
+      where c.relnamespace in ('public'::regnamespace, 'drizzle'::regnamespace)
+        and c.relkind in ('r', 'p', 'v', 'm', 'f') -- a view reads its tables past row level security
         and has_table_privilege(r.role, c.oid, p.privilege)`;
     expect([...granted]).toEqual([]);
   });

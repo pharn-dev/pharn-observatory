@@ -25,6 +25,20 @@ export async function publicCatalog(client: postgres.Sql): Promise<string[]> {
   return rows.map((row) => row.fact).sort();
 }
 
+/** Every table outside Postgres itself, as `schema.table`. `extension`: it belongs to an extension. */
+export async function allTables(client: postgres.Sql) {
+  return client<{ name: string; rls: boolean; extension: boolean }[]>`
+    select format('%I.%I', n.nspname, c.relname) as name, c.relrowsecurity as rls,
+      exists (
+        select from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'
+      ) as extension
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where c.relkind in ('r', 'p')
+      and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname !~ '^pg_toast'
+    order by 1`;
+}
+
 /** Tables outside Postgres and its extensions, as `schema.table`, that lack a non-null, indexed `organization_id`. */
 export async function tablesWithoutOrganization(client: postgres.Sql): Promise<string[]> {
   const rows = await client<{ name: string }[]>`

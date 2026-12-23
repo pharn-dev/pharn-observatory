@@ -50,6 +50,8 @@ npx pharn-guard@<version> check --base origin/main --test-integrity block
 
 The job names are required checks: rename one only together with `.github/rulesets/main.json`.
 
+A third job, **Migrate the hosted development database**, runs only on `main`, after the other two. It is not a required check.
+
 ## Module boundary
 
 | Layer         | Holds                                                  | May import                  |
@@ -88,11 +90,13 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - Never edit a migration that is on `main`: `db:migrate` refuses one that changed after it was applied.
 - `db:migrate` also refuses a migration older than the newest applied one. If `main` gained a migration while yours was open, delete yours (its SQL, snapshot and journal entry) and generate it again.
 - **A destructive migration (a drop, a rename, a narrower type) ships the code first, then migrates.** First release code that no longer uses the object, then migrate in a later pull request. An additive migration goes the other way: migrate, then release the code that needs it.
+- `pnpm dev` and the `db:*` commands refuse a database that is not on this machine (`src/storage/target.ts`). [README.md](README.md#hosted-development-database) has the exception for the hosted development project, which holds synthetic or fixture data only.
 - pg_cron exists only in the database `postgres`, not in the test databases. A migration that schedules a job must first check that the extension is there.
 
 **Tests**
 
 - `createTestDatabase()` (`test/storage/support/test-database.ts`) gives a test file a new, migrated database. Drop it in `afterAll`. It refuses a server on another machine.
+- Supabase's API roles `anon`, `authenticated` and `service_role` get nothing: every table has row level security and no grant to them. For a new table, add a row in `beforeAll` of `test/storage/api-roles.test.ts`, which reads every table as `anon` and `authenticated`.
 
 ## Data rules
 

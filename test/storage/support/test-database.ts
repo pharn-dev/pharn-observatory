@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { applyMigrations } from "../../../src/storage/migrations.js";
+import { refuseTarget } from "../../../src/storage/target.js";
 
 /** For `describe.skipIf`. CI refuses to start without a database (require-database.ts). */
 export const NO_DATABASE = !process.env.DATABASE_URL;
@@ -17,7 +18,7 @@ export interface TestDatabase {
 /** DATABASE_URL, when it is on this machine: the tests create and drop databases on that server. */
 export function localServerUrl(value = process.env.DATABASE_URL): URL {
   const url = new URL(value ?? "");
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+  if (refuseTarget(url.href, {}) !== undefined) {
     throw new Error("The database tests run only against a database on this machine.");
   }
   return url;
@@ -49,6 +50,8 @@ export async function createTestDatabase({ migrate = true } = {}): Promise<TestD
     // What Supabase sets in a hosted project, so that the tests see the migrations take it back.
     await client`alter default privileges in schema public
       grant all on tables to anon, authenticated, service_role`;
+    await client`alter default privileges in schema public
+      grant all on functions to anon, authenticated, service_role`;
     if (migrate) await applyMigrations(url.href);
   } catch (error) {
     await drop();

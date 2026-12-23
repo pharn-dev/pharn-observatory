@@ -44,6 +44,30 @@ The server checks them when it starts. It stops with exit code 1 and names each 
 
 [AGENTS.md](AGENTS.md#database) has the rules for tables and migrations. A destructive migration ships the code first, then migrates.
 
+### Hosted development database
+
+The Supabase project `pharn-observatory-dev` in eu-west-1. It is not pharn-app's project. **It holds synthetic or fixture data only:** never a customer's data, nor a copy of another database.
+
+CI applies the migrations after each merge to `main`, in the job "Migrate the hosted development database". The last lines of its log list every migration with its state. Until the owner steps below are done, the job only says that they are pending.
+
+**To connect from your machine,** put the project's URL in `.env` as the commented line in `.env.example` shows, and run `pnpm start`. `pnpm dev` and the `db:*` commands refuse a hosted database, so that they cannot migrate or seed it by mistake. They run there only when these are set for that one command. Do not keep them in `.env`:
+
+| Variable                 | What it is                                                                |
+| ------------------------ | ------------------------------------------------------------------------- |
+| `DEV_PROJECT_REF`        | The ref of the one project the command may use: the 20 letters in its URL |
+| `PHARN_APP_PROJECT_REFS` | The refs of pharn-app's projects, one per line. The command refuses them  |
+
+**Owner steps, once:**
+
+1. In the Pharn organization on Supabase, create the project `pharn-observatory-dev`: region eu-west-1, Postgres 17, separate from pharn-app's project. Use letters and digits only in the password, because other characters can break the URL.
+2. Switch the Data API off, leave Auth unused, and enforce SSL in the database settings. Enable no extension by hand: the first migration creates them, each in its own schema.
+3. On GitHub, open the environment `dev` in the repository settings, or create it, and allow only the branch `main` to use it.
+4. Add three secrets to that environment, not to the repository:
+   - `DEV_DATABASE_URL`: the **session pooler** URL, port 5432, with `?sslmode=require` at the end. The direct connection needs IPv6, which GitHub's runners do not have, and the transaction pooler (6543) does not hold the migration lock.
+   - `DEV_PROJECT_REF` and `PHARN_APP_PROJECT_REFS`, as in the table above.
+5. Re-run the job in the newest `ci` run on `main`. Its log must show `applied` for every migration.
+6. Delete the `if` block in the job's last step (`.github/workflows/ci.yml`). From then on a missing secret fails the job.
+
 ## Test
 
 ```bash
