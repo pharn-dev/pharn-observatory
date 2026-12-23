@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.DS_Store
+
+# Local environment values. Only the example file is committed.
+.env
+.env.*
+!.env.example
+
+# Claude Code, per machine
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md

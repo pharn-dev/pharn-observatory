@@ -1,0 +1,10 @@
+# pnpm reads its settings here (.npmrc holds only registry and auth settings).
+
+# `pnpm add` saves an exact version, with no ^ or ~.
+saveExact: true
+# Refuse a Node version outside "engines" in package.json.
+engineStrict: true
+# A bump that breaks a peer range fails the install, such as TypeScript 7 under typescript-eslint.
+strictPeerDependencies: true
+# Resolve only versions published at least a day ago (in minutes).
+minimumReleaseAge: 1440

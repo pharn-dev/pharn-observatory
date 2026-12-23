@@ -1,0 +1,2 @@
+# LF on every machine: Prettier and the never-stored test read the files as they are checked out.
+* text=auto eol=lf

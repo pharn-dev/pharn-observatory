@@ -1,0 +1,35 @@
+# pharn-observatory
+
+The Pharn observatory service. It takes production errors as metadata and matches each one to the pull request that shipped the failing line, with the Pharn Guard verdict that pull request had.
+
+It is a service of its own, with its own database. Its caller is pharn-api, which owns users, permissions and billing; the observatory has no user login.
+
+**Status:** early. The repository holds the project scaffold and no feature yet.
+
+## Setup
+
+You need the Node version in [.nvmrc](.nvmrc). pnpm comes through corepack, at the version pinned in `package.json`:
+
+```bash
+corepack enable
+pnpm install
+```
+
+To leave your global commands alone, skip `corepack enable` and write `corepack pnpm` in place of `pnpm`.
+
+## Test
+
+```bash
+pnpm test
+```
+
+`pnpm test:coverage` also writes `coverage/lcov.info`. [AGENTS.md](AGENTS.md) lists every command.
+
+## More
+
+- [AGENTS.md](AGENTS.md): commands, source layout, module boundary and data rules, for people and agents
+- [docs/decisions](docs/decisions/README.md): the decision log
+- [CHANGELOG.md](CHANGELOG.md)
+- [SECURITY.md](SECURITY.md): how to report a vulnerability
+
+Licensed under [Apache 2.0](LICENSE).
