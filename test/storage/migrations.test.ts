@@ -1,8 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { DrizzleQueryError } from "drizzle-orm";
+import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { applyMigrations, migrationStatus } from "../../src/storage/migrations.js";
+import { applyMigrations, failureReason, migrationStatus } from "../../src/storage/migrations.js";
 import { publicCatalog } from "./support/catalog.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 
@@ -16,6 +19,31 @@ const first: MigrationFile = { tag: "0000_first", when: 1000, sql: "create table
 const second: MigrationFile = { tag: "0001_second", when: 2000, sql: "create table second (id int);" };
 const between: MigrationFile = { tag: "0001_between", when: 1500, sql: "create table between_them (id int);" };
 const broken: MigrationFile = { tag: "0001_broken", when: 2000, sql: "create table broken (id no_such_type);" };
+
+describe("the reason of a failure", () => {
+  const said = (severity: string, code: string, message: string) =>
+    new postgres.PostgresError({ severity, code, message });
+  const withCode = (error: Error, code: string) => Object.assign(error, { code });
+
+  it("is what Postgres said about a statement, without the statement", () => {
+    const cause = said("ERROR", "42704", 'type "x" does not exist');
+    expect(failureReason(new DrizzleQueryError("select $1", ["secret"], cause))).toBe('type "x" does not exist');
+  });
+
+  it.each([
+    [said("FATAL", "28000", 'no pg_hba.conf entry for host "192.0.2.1"'), "error code 28000"],
+    [said("ERROR", "22P02", 'invalid input syntax for type integer: "secret"'), "error code 22P02"],
+    [said("ERROR", "P0001", "DETAIL: Key (organization_id)=(org_a) already exists."), "error code P0001"],
+    [withCode(new Error("getaddrinfo ENOTFOUND db.example.com"), "ENOTFOUND"), "error code ENOTFOUND"],
+    // What Node throws when a host has more than one address and each one refuses.
+    [withCode(new AggregateError([]), "ECONNREFUSED"), "error code ECONNREFUSED"],
+    [new Error("No file /home/someone/drizzle/0000_first.sql found"), "unknown error"],
+    [new DrizzleQueryError("select $1", ["secret"]), "unknown error"],
+    ["not an error", "unknown error"],
+  ])("leaves out the text of any other error: %s", (error, reason) => {
+    expect(failureReason(error)).toBe(reason);
+  });
+});
 
 describe.skipIf(NO_DATABASE)("migrations", { timeout: 30_000 }, () => {
   let database: TestDatabase;
@@ -89,6 +117,26 @@ describe.skipIf(NO_DATABASE)("migrations", { timeout: 30_000 }, () => {
     await expect(applyMigrations(database.url, folderOf(first, broken))).rejects.toThrow();
     expect(await tables()).toEqual([]);
     expect(await recorded()).toHaveLength(0);
+  });
+
+  it("gives its own refusal, or what Postgres said about a statement, as the reason of a failure", async () => {
+    const reasonFor = async (folder: string) =>
+      failureReason(await applyMigrations(database.url, folder).catch((error: unknown) => error));
+    expect(await reasonFor(folderOf(first, broken))).toBe('type "no_such_type" does not exist');
+    await applyMigrations(database.url, folderOf(first, second));
+    expect(await reasonFor(folderOf(first, between))).toBe("Nothing applied: 0001_between is late");
+  });
+
+  it("keeps the lock when it waits for longer than a connection's lifetime", async () => {
+    const recordLock = `create table lock_kept as
+      select exists (select from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted) as kept;`;
+    const folder = folderOf({ ...first, sql: recordLock });
+    await database.client`select pg_advisory_lock(hashtext('pharn-observatory migrations'))`;
+    const run = applyMigrations(`${database.url}?max_lifetime=1`, folder);
+    await setTimeout(2000);
+    await database.client`select pg_advisory_unlock(hashtext('pharn-observatory migrations'))`;
+    expect(await run).toEqual(["0000_first"]);
+    expect([...(await database.client`select kept from lock_kept`)]).toEqual([{ kept: true }]);
   });
 
   it("applies each migration once when two runs start together", async () => {

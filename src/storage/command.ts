@@ -1,10 +1,6 @@
-export type Print = (line: string) => void;
+import { failureReason } from "./migrations.js";
 
-/** Drizzle's own message repeats the statement with its parameters. The cause holds what Postgres said. */
-function reason(error: unknown): string {
-  if (!(error instanceof Error)) return "unknown error";
-  return error.cause instanceof Error ? error.cause.message : error.message;
-}
+export type Print = (line: string) => void;
 
 /** Runs a `pnpm db:*` command on the database at `url` and returns its exit code: 1 without a URL or on an error. */
 export async function runOnDatabase(
@@ -19,7 +15,7 @@ export async function runOnDatabase(
   try {
     return await command(url);
   } catch (error) {
-    print(`Failed: ${reason(error)}`);
+    print(`Failed: ${failureReason(error)}`);
     return 1;
   }
 }
