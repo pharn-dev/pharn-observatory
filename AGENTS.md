@@ -20,6 +20,26 @@ Without a global pnpm, write `corepack pnpm` in place of `pnpm`.
 
 Before you open a pull request, run build, lint, format:check, typecheck and test.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, as two jobs:
+
+- **Check and build:** `format:check`, `lint`, `typecheck` and `build`
+- **Test and Pharn Guard:** `test:coverage`, then Pharn Guard
+
+Pharn Guard fails a pull request that weakens a test, or whose changed lines in `src` are less than 80% covered (`.pharn/ci.yml`). On `main` it only reports.
+
+To reproduce it, commit your work (Pharn Guard reads commits, not uncommitted edits), run the commands of both jobs, then:
+
+```bash
+git fetch origin main
+npx pharn-guard@<version> check --base origin/main --test-integrity block
+```
+
+`<version>` is the one beside the `pharn-dev/pharn-guard` pin in `ci.yml`.
+
+The job names are required checks: rename one only together with `.github/rulesets/main.json`.
+
 ## Module boundary
 
 | Layer         | Holds                                                  | May import                  |
@@ -70,7 +90,7 @@ This repository imports no pharn-app code and reads no pharn-app table. It has i
 ## Dependencies
 
 - Every version is exact, with no `^` or `~`. `pnpm add` saves it that way (`pnpm-workspace.yaml`).
-- TypeScript stays on 6.0.x until typescript-eslint supports a newer one.
+- TypeScript stays on 6.0.x until typescript-eslint supports a newer one. Then also remove its `ignore` entry in `.github/dependabot.yml`.
 - pnpm fails the install when a dependency has an install script nobody reviewed. Read the script before you allow it.
 
 ## Repository rules

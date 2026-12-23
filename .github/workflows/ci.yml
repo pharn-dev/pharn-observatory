@@ -1,0 +1,73 @@
+name: ci
+
+# The `name:` of each job is what the `main` ruleset lists in `required_status_checks`
+# (.github/rulesets/main.json): renaming one blocks every PR until the ruleset is edited to match.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # edited: a new base changes the diff that Pharn Guard measures. A title or description edit starts a full run
+    # too: do not filter it out with `if`, because a skipped job counts as passed for a required check.
+    # labeled and unlabeled: a reviewer signs off a Pharn Guard test-integrity finding with the
+    # `pharn/accepted` label, and only a run that starts after the label counts it.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# The runs of a PR wait in line and none is cancelled. Only a run started by a push removes a stale `pharn/accepted`
+# label, so if a label or edit run replaced it, the old sign-off would count for commits the reviewer has not seen.
+# Each push to main has a group of its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  queue: max
+
+jobs:
+  check:
+    name: Check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+
+  test:
+    name: Test and Pharn Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # Pharn Guard's PR comment and its accept-label lookup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Pharn Guard diffs against the merge base
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:coverage
+      # The coverage file and the threshold are in .pharn/ci.yml. This step also runs after a failed one, so that a push
+      # whose install or tests fail still removes a stale `pharn/accepted` label. The job stays failed.
+      - name: Pharn Guard
+        if: ${{ !cancelled() }}
+        uses: pharn-dev/pharn-guard@6a6d6d3b686580321a73ba6cee9551fb56d09805 # v0.18.0
+        with:
+          test-integrity: block
+          # The pull request is the gate. On main there is no accept label to read, so a finding a
+          # reviewer signed off would fail again: a push only reports.
+          fail-on-verdict: ${{ github.event_name != 'push' }}

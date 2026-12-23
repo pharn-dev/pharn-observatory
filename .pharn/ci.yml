@@ -1,0 +1,6 @@
+# Pharn Guard settings. The CI step and `pharn-guard check` both read this file.
+# A pull request that edits it is checked with the copy at its merge base.
+coverage:
+  file: coverage/lcov.info # written by `pnpm test:coverage`
+  format: lcov
+  threshold: 80
