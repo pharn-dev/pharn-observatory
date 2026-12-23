@@ -80,6 +80,15 @@ class OrganizationScope {
     await this.#drizzle.insert(table as TenantTable).values(own);
   }
 
+  /** Inserts the row unless its key is taken, in one statement, so that two callers at once both succeed. */
+  async insertMissing<T extends TenantTable>(table: T, row: NewRow<T>): Promise<void> {
+    const own = { ...row, organizationId: this.#organizationId };
+    await this.#drizzle
+      .insert(table as TenantTable)
+      .values(own)
+      .onConflictDoNothing();
+  }
+
   /** Returns how many rows changed. */
   async update<T extends TenantTable>(table: T, changes: Partial<NewRow<T>>, where?: SQL): Promise<number> {
     const own = { ...changes, organizationId: this.#organizationId };

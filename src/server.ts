@@ -1,3 +1,5 @@
+import type { Writable } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 import { createApp } from "./api/app.js";
 import { startHttpServer } from "./api/http-server.js";
 import { readConfig } from "./config.js";
@@ -56,4 +58,14 @@ export async function runServer(host: Host): Promise<number> {
   } finally {
     await database?.close();
   }
+}
+
+/** Resolves when `stream` has passed on everything written to it, or after `timeoutMs`: its reader may have stalled. */
+export async function flush(stream: Writable, timeoutMs: number): Promise<void> {
+  const written = new Promise<void>((resolve) => {
+    stream.write("", () => {
+      resolve();
+    });
+  });
+  await Promise.race([written, setTimeout(timeoutMs)]);
 }
