@@ -1,0 +1,9 @@
+# Decision log
+
+One file per decision, numbered in order. An accepted entry is not rewritten: a later entry replaces it, and the old one gets the status "superseded by" with a link.
+
+Each entry states its status, its date, who decided, the decision, the reasons and the consequences. This repository is public, so leave out prices, customers and links to private documents.
+
+| Number                                     | Decision                                      | Status   | Date       |
+| ------------------------------------------ | --------------------------------------------- | -------- | ---------- |
+| [0001](0001-service-stack-and-contract.md) | Service stack and the contract with pharn-api | Accepted | 2026-12-23 |
