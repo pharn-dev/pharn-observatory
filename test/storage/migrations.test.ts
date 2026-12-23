@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { DrizzleQueryError } from "drizzle-orm";
 import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,6 +32,8 @@ describe("the reason of a failure", () => {
 
   it.each([
     [said("FATAL", "28000", 'no pg_hba.conf entry for host "192.0.2.1"'), "error code 28000"],
+    [said("ERROR", "22P02", 'invalid input syntax for type integer: "secret"'), "error code 22P02"],
+    [said("ERROR", "P0001", "DETAIL: Key (organization_id)=(org_a) already exists."), "error code P0001"],
     [withCode(new Error("getaddrinfo ENOTFOUND db.example.com"), "ENOTFOUND"), "error code ENOTFOUND"],
     // What Node throws when a host has more than one address and each one refuses.
     [withCode(new AggregateError([]), "ECONNREFUSED"), "error code ECONNREFUSED"],
@@ -122,6 +125,18 @@ describe.skipIf(NO_DATABASE)("migrations", { timeout: 30_000 }, () => {
     expect(await reasonFor(folderOf(first, broken))).toBe('type "no_such_type" does not exist');
     await applyMigrations(database.url, folderOf(first, second));
     expect(await reasonFor(folderOf(first, between))).toBe("Nothing applied: 0001_between is late");
+  });
+
+  it("keeps the lock when it waits for longer than a connection's lifetime", async () => {
+    const recordLock = `create table lock_kept as
+      select exists (select from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted) as kept;`;
+    const folder = folderOf({ ...first, sql: recordLock });
+    await database.client`select pg_advisory_lock(hashtext('pharn-observatory migrations'))`;
+    const run = applyMigrations(`${database.url}?max_lifetime=1`, folder);
+    await setTimeout(2000);
+    await database.client`select pg_advisory_unlock(hashtext('pharn-observatory migrations'))`;
+    expect(await run).toEqual(["0000_first"]);
+    expect([...(await database.client`select kept from lock_kept`)]).toEqual([{ kept: true }]);
   });
 
   it("applies each migration once when two runs start together", async () => {

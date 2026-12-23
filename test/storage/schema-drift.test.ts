@@ -15,10 +15,8 @@ describe.skipIf(NO_DATABASE)("the schema in code", () => {
     for (const statement of await ddl({}, schema)) await fromCode.client.unsafe(statement);
   }, SETUP_TIMEOUT);
 
-  afterAll(async () => {
-    await migrated.drop();
-    await fromCode.drop();
-  });
+  // Undefined when beforeAll failed before it.
+  afterAll(() => Promise.all([migrated?.drop(), fromCode?.drop()]));
 
   it("is what the migrations build", async () => {
     const catalog = await publicCatalog(migrated.client);

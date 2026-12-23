@@ -31,8 +31,9 @@ describe.skipIf(NO_DATABASE)("a query of one organization", () => {
   }, SETUP_TIMEOUT);
 
   afterAll(async () => {
-    await database.close();
-    await testDatabase.drop();
+    // Undefined when beforeAll failed before it.
+    await database?.close();
+    await testDatabase?.drop();
   });
 
   beforeEach(async () => {

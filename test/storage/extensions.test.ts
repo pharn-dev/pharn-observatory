@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runMigrationsCommand } from "../../src/storage/migrations-command.js";
 import { createTestDatabase, localServerUrl, NO_DATABASE, SETUP_TIMEOUT } from "./support/test-database.js";
 
 /** The extensions of docs/decisions/0002-postgres-on-supabase.md, each with its schema. */
@@ -31,9 +33,30 @@ describe.skipIf(NO_DATABASE)("extensions", () => {
   });
 
   it("let the role that migrates schedule a job", async () => {
-    await client`select cron.schedule('observatory-test', '0 0 1 1 *', 'select 1')`;
-    await expect(client`select cron.unschedule('observatory-test') as done`).resolves.toEqual([{ done: true }]);
+    const job = `observatory-test-${randomUUID()}`;
+    await client`select cron.schedule(${job}, '0 0 1 1 *', 'select 1')`;
+    await expect(client`select cron.unschedule(${job}::text) as done`).resolves.toEqual([{ done: true }]);
   });
+
+  it(
+    "refuse a database where pg_cron cannot exist and that is no test database",
+    { timeout: SETUP_TIMEOUT },
+    async () => {
+      const url = localServerUrl();
+      const name = `observatory_other_${randomUUID().replaceAll("-", "")}`;
+      url.pathname = `/${name}`;
+      const lines: string[] = [];
+      await client.unsafe(`create database ${name} template template0`);
+      try {
+        expect(await runMigrationsCommand(["apply"], url.href, (line) => lines.push(line))).toBe(1);
+      } finally {
+        await client.unsafe(`drop database ${name} with (force)`);
+      }
+      expect(lines).toEqual([
+        "Failed: pg_cron belongs in the database that cron.database_name names: set DATABASE_URL to that one",
+      ]);
+    },
+  );
 
   it("leave a new function closed to Supabase's API roles, with the defaults Supabase itself sets", async () => {
     await client`begin`;

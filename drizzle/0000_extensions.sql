@@ -15,7 +15,9 @@ BEGIN
   IF current_database() = current_setting('cron.database_name', true) THEN
     CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
   ELSIF current_database() NOT LIKE 'observatory\_test\_%' THEN
-    RAISE EXCEPTION 'pg_cron belongs in the database cron.database_name names, not in %', current_database();
+    -- db:migrate prints the text of an error only when its code is in class 42 (src/storage/migrations.ts).
+    RAISE EXCEPTION 'pg_cron belongs in the database that cron.database_name names: set DATABASE_URL to that one'
+      USING ERRCODE = 'undefined_object';
   END IF;
 END
 $$;

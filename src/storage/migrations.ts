@@ -50,7 +50,8 @@ async function readStatus(client: postgres.Sql, folder: string): Promise<Migrati
 }
 
 async function withClient<T>(url: string, use: (client: postgres.Sql) => Promise<T>): Promise<T> {
-  const client = postgres(url, { max: 1, onnotice: () => undefined });
+  // One connection for the whole run: postgres.js would replace it after its lifetime, and the advisory lock with it.
+  const client = postgres(url, { max: 1, max_lifetime: null, onnotice: () => undefined });
   try {
     return await use(client);
   } finally {
@@ -83,14 +84,17 @@ export async function applyMigrations(url: string, folder = MIGRATIONS_FOLDER): 
 
 /**
  * What may be printed about a failed run. An error's text can hold an address, an absolute path or a piece of the URL,
- * so only two kinds are printed: this runner's own, and what Postgres said about a statement. The rest is its code.
+ * so only two kinds are printed: this runner's own, and what Postgres said about the SQL. The rest is its code.
  */
 export function failureReason(error: unknown): string {
   // Drizzle's own message repeats the statement with its parameters. The cause holds the error itself.
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
   if (cause instanceof RefusedError) return cause.message;
-  // A refused connection is FATAL, and that text can name the address, the user or the database.
-  if (cause instanceof postgres.PostgresError && cause.severity === "ERROR") return cause.message;
+  // Class 42 names what is wrong in the SQL itself; the text of another class can hold a value. A refused connection is
+  // FATAL, and that text can name the address, the user or the database.
+  if (cause instanceof postgres.PostgresError && cause.severity === "ERROR" && cause.code.startsWith("42")) {
+    return cause.message;
+  }
   const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
   return typeof code === "string" ? `error code ${code}` : "unknown error";
 }
