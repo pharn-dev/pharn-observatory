@@ -19,9 +19,27 @@ updates:
       prefix: chore
       include: scope
     groups:
-      # Together: strictPeerDependencies refuses vitest without its matching @vitest/coverage-v8.
+      # strictPeerDependencies fails the whole install when one package breaks a peer range. So minor and patch updates
+      # share a pull request, and a major gets its own, except for the packages below that must move together.
       dev-dependencies:
         dependency-type: development
+        update-types:
+          - minor
+          - patch
+      # @vitest/coverage-v8 accepts only the vitest of its own version.
+      vitest:
+        patterns:
+          - vitest
+          - "@vitest/*"
+        update-types:
+          - major
+      # @eslint/js accepts only the eslint of its own major.
+      eslint:
+        patterns:
+          - eslint
+          - "@eslint/js"
+        update-types:
+          - major
     ignore:
       # TypeScript stays on 6.0.x until typescript-eslint supports a newer one (AGENTS.md, Dependencies).
       - dependency-name: typescript

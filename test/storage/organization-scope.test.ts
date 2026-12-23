@@ -6,6 +6,14 @@ import { ddlToAdd } from "./support/schema-ddl.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 import { testNotes } from "./support/test-notes.js";
 
+it("inserts no rows without a query", async () => {
+  // Port 1 refuses the connection, so a query would fail.
+  const database = new Database("postgresql://127.0.0.1:1/postgres");
+  const scope = database.forOrganization(toOrganizationId("org_a"));
+  await expect(scope.insert(testNotes, [])).resolves.toBeUndefined();
+  await database.close();
+});
+
 describe.skipIf(NO_DATABASE)("a query of one organization", () => {
   let testDatabase: TestDatabase;
   let database: Database;
@@ -23,8 +31,9 @@ describe.skipIf(NO_DATABASE)("a query of one organization", () => {
   }, SETUP_TIMEOUT);
 
   afterAll(async () => {
-    await database.close();
-    await testDatabase.drop();
+    // Undefined when beforeAll failed before it.
+    await database?.close();
+    await testDatabase?.drop();
   });
 
   beforeEach(async () => {

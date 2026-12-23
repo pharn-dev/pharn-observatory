@@ -66,6 +66,14 @@ describe.skipIf(NO_DATABASE)("table conventions", () => {
     expect([...granted]).toEqual([]);
   });
 
+  it("grant Supabase's API roles nothing on a new function", async () => {
+    await database.client`create function public.probe() returns int language sql as 'select 1'`;
+    const granted = await database.client`
+      select r.role, p.proname from pg_proc p, unnest(${API_ROLES}::text[]) as r(role)
+      where p.pronamespace = 'public'::regnamespace and has_function_privilege(r.role, p.oid, 'execute')`;
+    expect([...granted]).toEqual([]);
+  });
+
   it.each(["anon", "authenticated"])("refuse a read by %s", async (role) => {
     const read = database.client.begin(async (transaction) => {
       await transaction.unsafe(`set local role ${role}`);
