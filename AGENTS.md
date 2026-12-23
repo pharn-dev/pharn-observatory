@@ -30,8 +30,7 @@ Before you open a pull request, run build, lint, format:check, typecheck and tes
 
 - `pnpm lint` enforces the table for relative imports of every kind, and `test/layer-boundary.test.ts` tests that rule.
 - The HTTP framework is used only in `src/api`, and the database library only in `src/storage`. Add the lint rule for each with the package.
-- Do not go around the boundary through a file directly under `src`: no layer imports one.
-- Do not name a folder inside a layer `api`, `domain` or `storage`.
+- No layer imports a file directly under `src`, or one outside it. The same rule refuses both.
 
 ## Data rules
 

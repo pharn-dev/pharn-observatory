@@ -1,32 +1,61 @@
+import path from "node:path";
 import js from "@eslint/js";
 import prettier from "eslint-config-prettier/flat";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
+const SRC = path.join(import.meta.dirname, "src");
+
+/** The table of AGENTS.md, "Module boundary": the layers a file in each layer may import. */
+const MAY_IMPORT = {
+  api: ["api", "domain", "storage"],
+  domain: ["domain"],
+  storage: ["storage", "domain"],
+};
+
 /**
- * Refuses every way a file in one layer can name a file in a denied layer: static, side-effect and type imports,
- * re-exports, dynamic imports and import types, at any depth. The rule of AGENTS.md, "Module boundary".
+ * Resolves every relative import of a file in a layer and refuses a target outside the layers it may import, a file
+ * directly under src included. It is a rule of its own because ESLint keeps only the last options given for a rule: a
+ * second use of no-restricted-imports, such as one for a package, would switch the boundary off.
  */
-function mayNotImport(layer, denied, message) {
-  const path = `^\\.{1,2}/(?:[^/]+/)*(?:${denied.join("|")})(?:/|$)`;
-  // A selector ends its regular expression at the first slash, so a slash is written as an escape there.
-  const inSelector = path.replaceAll("/", "\\u002F");
-  return {
-    files: [`src/${layer}/**`],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ regex: path, message }] }],
-      "no-restricted-syntax": [
-        "error",
-        { selector: `ImportExpression[source.value=/${inSelector}/]`, message },
-        { selector: `TSImportType[source.value=/${inSelector}/]`, message },
-        {
-          selector: "ImportExpression[source.type!='Literal']",
-          message: "Write the path of a dynamic import as a plain string, so the module boundary can be checked.",
-        },
-      ],
+const moduleBoundary = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      denied: "src/{{layer}} may import only {{allowed}} (AGENTS.md, Module boundary).",
+      computed: "Write the path of a dynamic import as a plain string, so the module boundary can be checked.",
     },
-  };
-}
+  },
+  create(context) {
+    const [layer] = path.relative(SRC, context.filename).split(path.sep);
+    if (!Object.hasOwn(MAY_IMPORT, layer)) return {};
+    const allowed = MAY_IMPORT[layer];
+
+    function check(node, source) {
+      if (!source) return;
+      if (typeof source.value !== "string") {
+        context.report({ node, messageId: "computed" });
+        return;
+      }
+      if (!/^\.{1,2}(?:\/|$)/.test(source.value)) return;
+      const target = path.resolve(path.dirname(context.filename), source.value);
+      const [targetLayer] = path.relative(SRC, target).split(path.sep);
+      if (allowed.includes(targetLayer)) return;
+      const data = { layer, allowed: allowed.map((name) => `src/${name}`).join(", ") };
+      context.report({ node, messageId: "denied", data });
+    }
+
+    return {
+      "ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType"(node) {
+        check(node, node.source);
+      },
+      TSExternalModuleReference(node) {
+        check(node, node.expression);
+      },
+    };
+  },
+};
 
 export default defineConfig([
   globalIgnores([
@@ -44,8 +73,11 @@ export default defineConfig([
     linterOptions: { reportUnusedDisableDirectives: "error" },
   },
   { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
-  mayNotImport("domain", ["api", "storage"], "src/domain imports neither src/api nor src/storage (AGENTS.md)."),
-  mayNotImport("storage", ["api"], "src/storage does not import src/api (AGENTS.md)."),
+  {
+    files: ["src/**"],
+    plugins: { local: { rules: { "module-boundary": moduleBoundary } } },
+    rules: { "local/module-boundary": "error" },
+  },
   // Last: turns off every rule that could disagree with Prettier.
   prettier,
 ]);
