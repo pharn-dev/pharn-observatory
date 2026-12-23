@@ -6,17 +6,21 @@ on:
   push:
     branches: [main]
   pull_request:
+    # edited: a new base changes the diff that Pharn Guard measures. A title or description edit starts a full run
+    # too: do not filter it out with `if`, because a skipped job counts as passed for a required check.
     # labeled and unlabeled: a reviewer signs off a Pharn Guard test-integrity finding with the
     # `pharn/accepted` label, and only a run that starts after the label counts it.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
 permissions:
   contents: read
 
-# A newer run of a PR cancels its older one. Each push to main has a group of its own.
+# The runs of a PR wait in line and none is cancelled. Only a run started by a push removes a stale `pharn/accepted`
+# label, so if a label or edit run replaced it, the old sign-off would count for commits the reviewer has not seen.
+# Each push to main has a group of its own.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  queue: max
 
 jobs:
   check:
@@ -57,8 +61,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:coverage
-      # The coverage file and the threshold are in .pharn/ci.yml.
+      # The coverage file and the threshold are in .pharn/ci.yml. This step also runs after a failed one, so that a push
+      # whose install or tests fail still removes a stale `pharn/accepted` label. The job stays failed.
       - name: Pharn Guard
+        if: ${{ !cancelled() }}
         uses: pharn-dev/pharn-guard@6a6d6d3b686580321a73ba6cee9551fb56d09805 # v0.18.0
         with:
           test-integrity: block
