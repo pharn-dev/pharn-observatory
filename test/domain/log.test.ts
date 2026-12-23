@@ -38,6 +38,16 @@ describe("the description of an error", () => {
     expect(describeError(error)).toEqual({ error: "Error", code: "ECONNREFUSED" });
   });
 
+  it("is that of the innermost cause, and ends when the causes form a ring", () => {
+    const refused = Object.assign(new Error("connect to 10.0.0.1"), { code: "ECONNREFUSED" });
+    const error = new Error("refused", { cause: new TypeError("fetch failed", { cause: refused }) });
+    expect(describeError(error)).toEqual({ error: "Error", code: "ECONNREFUSED" });
+
+    const ring = new TypeError("ring");
+    ring.cause = ring;
+    expect(describeError(ring)).toEqual({ error: "TypeError", code: undefined });
+  });
+
   it("leaves out a name or code that is not one word", () => {
     const error = Object.assign(new TypeError("x"), { name: "user 42 failed", code: 23 });
     expect(describeError(error)).toEqual({ error: undefined, code: undefined });

@@ -1,4 +1,5 @@
 import { createApp } from "./api/app.js";
+import { createCallerVerifier } from "./api/caller-token.js";
 import { startHttpServer } from "./api/http-server.js";
 import { readConfig } from "./config.js";
 import { createLogger, describeError } from "./domain/log.js";
@@ -34,7 +35,8 @@ export async function runServer(host: Host): Promise<number> {
   let database: Database | undefined;
   try {
     database = new Database(config.DATABASE_URL);
-    const server = await startHttpServer(createApp({ database, log }), config.PORT);
+    const verifyCaller = createCallerVerifier(config.CALLER_ISSUER, config.CALLER_JWKS_URL);
+    const server = await startHttpServer(createApp({ database, log, verifyCaller }), config.PORT);
     log.info("listening", { port: server.port });
     await stopSignal;
     log.info("stopping");

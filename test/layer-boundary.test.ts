@@ -52,6 +52,9 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/storage/probe.ts", 'import postgres from "postgres";'],
     ["src/storage/schema/probe.ts", 'import { drizzle } from "drizzle-orm/postgres-js";'],
     ["src/storage/schema/database.ts", 'import { drizzle } from "drizzle-orm/postgres-js";'],
+    // A token read outside its verifier.
+    ["src/api/probe.ts", 'import { decodeJwt } from "jose";'],
+    ["src/probe.ts", 'import { decodeJwt } from "jose/jwt/decode";'],
     // The HTTP framework outside src/api.
     ["src/domain/probe.ts", 'import type { Context } from "hono";'],
     ["src/storage/probe.ts", 'import { routePath } from "hono/route";'],
@@ -79,6 +82,7 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/api/probe.ts", 'import { routePath } from "hono/route";'],
     ["src/api/probe.ts", 'import { serve } from "@hono/node-server";'],
     ["src/domain/probe.ts", 'import { x } from "honolulu";'],
+    ["src/api/caller-token.ts", 'import { jwtVerify } from "jose";'],
   ])("allows in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(0);
   });

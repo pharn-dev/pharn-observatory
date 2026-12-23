@@ -1,0 +1,58 @@
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey, type JWTVerifyOptions } from "jose";
+import { z } from "zod";
+import { toOrganizationId, type OrganizationId } from "../domain/organization-id.js";
+import { Refusal } from "./refusal.js";
+
+/** Whom a verified token speaks for. The user id is left out: nothing here needs it, and it is never stored or logged. */
+export interface Caller {
+  readonly organizationId: OrganizationId;
+  readonly permissions: ReadonlySet<string>;
+}
+
+/** Rejects with a `Refusal`: 401 for a token that is not valid, 503 when the key set cannot be read. */
+export type VerifyCaller = (token: string) => Promise<Caller>;
+
+/** The token of docs/decisions/0003-caller-token.md. Times are in seconds. */
+const TOKEN = {
+  algorithms: ["ES256"],
+  typ: "caller+jwt",
+  audience: "observatory",
+  // jose checks `exp` only when it is there. `maxTokenAge` requires `iat`, and limits the lifetime whatever `exp` says.
+  requiredClaims: ["exp"],
+  maxTokenAge: 300,
+  clockTolerance: 10,
+} satisfies JWTVerifyOptions;
+
+const CLAIMS = z.object({ sub: z.string().min(1), org_id: z.string(), permissions: z.array(z.string()) });
+
+/** In milliseconds. An unknown key id fetches the key set again, but not within the cooldown of the last fetch. */
+const KEY_SET = { timeoutDuration: 3000, cacheMaxAge: 600_000, cooldownDuration: 30_000 };
+
+/** Verifies tokens of one issuer with the public keys at `jwksUrl`, which are fetched on first use and cached. */
+export function createCallerVerifier(issuer: string, jwksUrl: string): VerifyCaller {
+  const keySet = createRemoteJWKSet(new URL(jwksUrl), KEY_SET);
+
+  const findKey: JWTVerifyGetKey = async (header, token) => {
+    // Without an id, jose would take the only key of the set, until the day a second one is published.
+    if (typeof header.kid !== "string") throw new errors.JWKSNoMatchingKey();
+    try {
+      return await keySet(header, token);
+    } catch (error) {
+      if (error instanceof errors.JWKSNoMatchingKey) throw error;
+      throw new Refusal(503, { cause: error });
+    }
+  };
+
+  return async (token) => {
+    try {
+      const { payload } = await jwtVerify(token, findKey, { ...TOKEN, issuer });
+      const claims = CLAIMS.parse(payload);
+      return { organizationId: toOrganizationId(claims.org_id), permissions: new Set(claims.permissions) };
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      // The claim's name is one of those checked above, never text of the token.
+      if (error instanceof errors.JWTClaimValidationFailed) throw new Refusal(401, { code: error.claim });
+      throw new Refusal(401, { cause: error });
+    }
+  };
+}

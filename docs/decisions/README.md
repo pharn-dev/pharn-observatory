@@ -8,3 +8,4 @@ Each entry states its status, its date, who decided, the decision, the reasons a
 | ------------------------------------------ | ------------------------------------------------------ | -------- | ---------- |
 | [0001](0001-service-stack-and-contract.md) | Service stack and the contract with pharn-api          | Accepted | 2026-12-23 |
 | [0002](0002-postgres-on-supabase.md)       | Postgres 17 on Supabase, its extensions and migrations | Accepted | 2026-12-23 |
+| [0003](0003-caller-token.md)               | The caller token that pharn-api signs                  | Accepted | 2026-12-23 |

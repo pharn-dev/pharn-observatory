@@ -22,6 +22,12 @@ const PACKAGE_RULES = [
     messageId: "connection",
   },
   { names: /^(?:drizzle-orm|drizzle-kit)(?:\/|$)/, files: ["storage/"], messageId: "database" },
+  {
+    // It can also read a token without verifying it.
+    names: /^jose(?:\/|$)/,
+    files: ["api/caller-token.ts"],
+    messageId: "token",
+  },
   { names: /^(?:hono|@hono\/[\w.-]+)(?:\/|$)/, files: ["api/"], messageId: "http" },
 ];
 
@@ -45,6 +51,7 @@ const moduleBoundary = {
       unclear: "Write a package name or a relative path with .. only at its start, as a plain string (AGENTS.md).",
       database: "Only src/storage may use the database library (AGENTS.md, Module boundary).",
       http: "Only src/api may use the HTTP framework (AGENTS.md, Module boundary).",
+      token: "Only caller-token.ts reads tokens. Take the caller from c.var.caller (AGENTS.md, Server).",
       connection: "Only database.ts and migrations.ts connect. Query through Database.forOrganization (AGENTS.md).",
     },
   },

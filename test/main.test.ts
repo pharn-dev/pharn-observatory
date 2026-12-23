@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { beforeAll, describe, expect, it } from "vitest";
+import { CALLER_SETTINGS } from "./support/settings.js";
 import { UNREACHABLE_URL } from "./support/silent-postgres.js";
 
 /** `node dist/main.js`, as `pnpm start` runs it, with only these variables. */
@@ -24,7 +25,7 @@ describe("the server process", { timeout: 30_000 }, () => {
   });
 
   it("serves without a database, says that it is not ready, and exits with 0 on SIGTERM", async () => {
-    const { child, lines, exit, err } = start({ DATABASE_URL: UNREACHABLE_URL, PORT: "0" });
+    const { child, lines, exit, err } = start({ ...CALLER_SETTINGS, DATABASE_URL: UNREACHABLE_URL, PORT: "0" });
     const events: { event: string; port?: number }[] = [];
     const listening = Promise.withResolvers<number>();
     lines.on("line", (line) => {
