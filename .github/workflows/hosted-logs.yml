@@ -1,0 +1,44 @@
+name: hosted-logs
+
+# Only on main and never on a pull request, because the job gets a secret. So it must not become a required check.
+# README.md, Hosted logs, has the set-up.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    name: Send one log line to the hosted service
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dev # holds the secrets, and lets only main use them
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The only step that gets the secrets: the install and the build run without them.
+      - name: Send the line
+        env:
+          LOG_TOKEN: ${{ secrets.LOG_TOKEN }}
+          # A secret as well, because the log shows the value of a variable.
+          LOG_ENDPOINT: ${{ secrets.LOG_ENDPOINT }}
+          LOG_SERVICE: ${{ vars.LOG_SERVICE }}
+          LOG_DATASET: ${{ vars.LOG_DATASET }}
+          LOG_REGION: ${{ vars.LOG_REGION }}
+        run: |
+          if [ -z "$LOG_TOKEN" ]; then
+            echo "::notice title=No hosted log service yet::LOG_TOKEN is not set, so nothing was sent. The owner steps are in README.md."
+            exit 0
+          fi
+          # The example has the other settings that the service requires. It does not replace one that is set above.
+          node --env-file=.env.example scripts/send-log-line.mjs
