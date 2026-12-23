@@ -1,4 +1,4 @@
-# 0003: The caller token that pharn-api signs
+# 0004: The caller token that pharn-api signs
 
 - **Status:** accepted
 - **Date:** 2026-12-23
@@ -49,7 +49,7 @@ await new SignJWT({ org_id: organizationId, permissions })
 ## Decision: the key set
 
 1. pharn-api serves a JWKS over `https`, without a redirect. Each key has `kty`, `crv`, `x`, `y`, a unique `kid`, `alg: "ES256"` and `use: "sig"`, and never `d`, the private part.
-2. The service keeps it for 10 minutes. An unknown `kid` fetches it again, at most once in 30 seconds. A fetch may take 3 seconds.
+2. The service keeps it for 10 minutes. An unknown `kid` fetches it again, at most once in 30 seconds. A fetch may take 3 seconds, and after a failed one the next starts at least 1 second later.
 3. **To rotate:** publish the new key at least 1 minute before the first token it signs, and remove the old one 5 minutes after its last token. The service can still accept a removed key for 10 minutes; a restart drops it at once.
 
 ## Decision: the answers

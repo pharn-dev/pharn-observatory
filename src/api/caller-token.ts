@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey, type JWTVerifyOptions } from "jose";
+import { createRemoteJWKSet, customFetch, errors, jwtVerify, type JWTVerifyGetKey, type JWTVerifyOptions } from "jose";
 import { z } from "zod";
 import { toOrganizationId, type OrganizationId } from "../domain/organization-id.js";
 import { Refusal } from "./refusal.js";
@@ -12,7 +12,7 @@ export interface Caller {
 /** Rejects with a `Refusal`: 401 for a token that is not valid, 503 when the key set cannot be read. */
 export type VerifyCaller = (token: string) => Promise<Caller>;
 
-/** The token of docs/decisions/0003-caller-token.md. Times are in seconds. */
+/** The token of docs/decisions/0004-caller-token.md. Times are in seconds. */
 const TOKEN = {
   algorithms: ["ES256"],
   typ: "caller+jwt",
@@ -28,9 +28,26 @@ const CLAIMS = z.object({ sub: z.string().min(1), org_id: z.string(), permission
 /** In milliseconds. An unknown key id fetches the key set again, but not within the cooldown of the last fetch. */
 const KEY_SET = { timeoutDuration: 3000, cacheMaxAge: 600_000, cooldownDuration: 30_000 };
 
+/**
+ * The cooldown starts only after a fetch that worked. While the key set is down, this alone keeps calls with made-up
+ * tokens from each sending a request to it.
+ */
+const FETCH_INTERVAL_MS = 1000;
+
+/** `fetch`, except that it fails at once within the interval after its last start. */
+function spacedFetch(): typeof fetch {
+  let next = 0;
+  return async (url, init) => {
+    const now = performance.now();
+    if (now < next) throw Object.assign(new Error("The key set was asked for a moment ago"), { code: "KEY_SET_WAIT" });
+    next = now + FETCH_INTERVAL_MS;
+    return fetch(url, init);
+  };
+}
+
 /** Verifies tokens of one issuer with the public keys at `jwksUrl`, which are fetched on first use and cached. */
 export function createCallerVerifier(issuer: string, jwksUrl: string): VerifyCaller {
-  const keySet = createRemoteJWKSet(new URL(jwksUrl), KEY_SET);
+  const keySet = createRemoteJWKSet(new URL(jwksUrl), { ...KEY_SET, [customFetch]: spacedFetch() });
 
   const findKey: JWTVerifyGetKey = async (header, token) => {
     // Without an id, jose would take the only key of the set, until the day a second one is published.

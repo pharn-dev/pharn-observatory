@@ -71,10 +71,10 @@ The job names are required checks: rename one only together with `.github/rulese
 
 - **Routes:** register every route in `createApp` (`src/api/app.ts`) and nowhere else.
 - **Auth:** every route starts with exactly one declaration of `src/api/auth.ts`. `createApp` throws on a route without one, so neither the tests nor the server start.
-  - `callerToken`: needs a verified token ([decision 0003](docs/decisions/0003-caller-token.md)). Use this one.
+  - `callerToken`: needs a verified token ([decision 0004](docs/decisions/0004-caller-token.md)). Use this one.
   - `publicRoute`: open to anyone. Only `/health` and `/health/ready`, and a test keeps it so.
   - `ingestKey` (CORE-1295) and `internal` (CORE-1307): reserved, and refuse every call for now.
-- **Organization:** a handler takes it from `c.var.caller.organizationId` and nowhere else; no route calls `toOrganizationId`. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
+- **Organization:** a handler takes it from `c.var.caller.organizationId` and nowhere else; lint refuses `toOrganizationId` in `src/api` outside `caller-token.ts`. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
 - **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.

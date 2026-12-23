@@ -38,7 +38,7 @@ pnpm --silent dev:token
 pnpm --silent dev:token org_test some:permission
 ```
 
-A token is valid for 5 minutes. Send it as `Authorization: Bearer <token>`. No route needs one yet: the first arrives with the first feature. `pnpm start` runs no issuer, so with the local settings such a route answers 503 there. [Decision 0003](docs/decisions/0003-caller-token.md) describes the token.
+A token is valid for 5 minutes. Send it as `Authorization: Bearer <token>`. No route needs one yet: the first arrives with the first feature. `pnpm start` runs no issuer, so with the local settings such a route answers 503 there. [Decision 0004](docs/decisions/0004-caller-token.md) describes the token.
 
 ### Variables
 

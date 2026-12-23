@@ -167,8 +167,28 @@ describe("the key set", () => {
     expect(performance.now() - start).toBeLessThan(4500);
   });
 
+  it("is not fetched for every call while it is down, and is used again once it is back", async () => {
+    let status = 500;
+    let fetches = 0;
+    const jwks = await (await fetch(issuer.jwksUrl)).text();
+    const jwksUrl = await server((_request, response) => {
+      fetches += 1;
+      response.writeHead(status).end(jwks);
+    });
+    await expectUnavailable(jwksUrl);
+    for (let i = 0; i < 20; i += 1) {
+      expect((await call(await issuer.sign({}, { kid: "other" }))).status).toBe(503);
+    }
+    expect(lastLine().code).toBe("KEY_SET_WAIT");
+    expect(fetches).toBe(1);
+
+    status = 200;
+    await vi.waitFor(async () => expect((await call(await issuer.sign())).status).toBe(200), 3000);
+    expect(fetches).toBe(2);
+  });
+
   it("is fetched once, and again for an unknown key id only after 30 seconds", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
     const fetched = vi.spyOn(globalThis, "fetch");
     const unknown = async () => call(await issuer.sign({}, { kid: "other" }));
 
@@ -176,7 +196,7 @@ describe("the key set", () => {
     for (let i = 0; i < 2; i += 1) expect((await unknown()).status).toBe(401);
     expect(fetched).toHaveBeenCalledTimes(1);
 
-    vi.setSystemTime(Date.now() + 31_000);
+    vi.advanceTimersByTime(31_000);
     for (let i = 0; i < 2; i += 1) expect((await unknown()).status).toBe(401);
     expect(fetched).toHaveBeenCalledTimes(2);
   });

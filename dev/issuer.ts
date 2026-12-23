@@ -16,7 +16,7 @@ export interface Issuer {
 const KEY_ID = "local";
 
 /**
- * Stands in for pharn-api in development and tests: signs tokens as docs/decisions/0003-caller-token.md says, and serves
+ * Stands in for pharn-api in development and tests: signs tokens as docs/decisions/0004-caller-token.md says, and serves
  * the key set. The key is made here, at each start, and never leaves this process. Port 0 takes any free port.
  */
 export async function startIssuer(port = 0): Promise<Issuer> {

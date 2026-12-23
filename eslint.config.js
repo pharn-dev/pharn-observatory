@@ -119,6 +119,24 @@ export default defineConfig([
     plugins: { local: { rules: { "module-boundary": moduleBoundary } } },
     rules: { "local/module-boundary": "error" },
   },
+  {
+    files: ["src/api/**"],
+    ignores: ["src/api/caller-token.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/domain/organization-id.js"],
+              importNames: ["toOrganizationId"],
+              message: "A route takes the organization from c.var.caller (AGENTS.md, Server).",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Last: turns off every rule that could disagree with Prettier.
   prettier,
 ]);

@@ -7,11 +7,11 @@ const BOUNDARY_RULE = "local/module-boundary";
 // The repository's own configuration, without the rules that need a file on disk to read its types.
 const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked });
 
-async function boundaryErrors(filePath: string, code: string): Promise<number> {
+async function boundaryErrors(filePath: string, code: string, rule = BOUNDARY_RULE): Promise<number> {
   const results = await eslint.lintText(code, { filePath });
   const messages = results.flatMap((result) => result.messages);
   expect(messages.filter((message) => message.fatal)).toEqual([]);
-  return messages.filter((message) => message.ruleId === BOUNDARY_RULE).length;
+  return messages.filter((message) => message.ruleId === rule).length;
 }
 
 describe("the module boundary", { timeout: 30_000 }, () => {
@@ -85,5 +85,15 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/api/caller-token.ts", 'import { jwtVerify } from "jose";'],
   ])("allows in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(0);
+  });
+
+  it.each([
+    ["src/api/probe.ts", "import { toOrganizationId }", 1],
+    ["src/api/a/probe.ts", "import * as ids", 1],
+    ["src/api/probe.ts", "import type { OrganizationId }", 0],
+    ["src/api/caller-token.ts", "import { toOrganizationId }", 0],
+  ])("lets only the verifier make an organization id in src/api: %s: %s", async (filePath, statement, errors) => {
+    const code = `${statement} from "${filePath.includes("/a/") ? "../" : ""}../domain/organization-id.js";`;
+    expect(await boundaryErrors(filePath, code, "no-restricted-imports")).toBe(errors);
   });
 });
