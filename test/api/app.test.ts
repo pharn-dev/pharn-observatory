@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NEVER_STORED } from "../../src/domain/never-stored.js";
+import { redact } from "../../src/domain/redact.js";
 import { silentPostgres, UNREACHABLE_URL } from "../support/silent-postgres.js";
 import { testApi, type TestApi } from "./support/test-api.js";
 
@@ -92,6 +93,10 @@ describe("an answer without a route's own response", () => {
     expect(response.headers.get("X-Request-Id")).toMatch(UUID);
     expect(lastLine(tested)).toMatchObject({ level: "info", route: "/refuses", status: 400 });
   });
+});
+
+it("has only routes whose pattern the redaction lets through", () => {
+  for (const { path } of api().app.routes) expect(redact("request", { route: path })).toHaveProperty("route", path);
 });
 
 /** A made-up value for everything the service never logs. A new entry of the list fails the typecheck until it has one. */

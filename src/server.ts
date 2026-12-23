@@ -1,12 +1,17 @@
 import { createApp } from "./api/app.js";
 import { createCallerVerifier } from "./api/caller-token.js";
 import { startHttpServer } from "./api/http-server.js";
-import { readConfig } from "./config.js";
-import { createLogger, describeError } from "./domain/log.js";
+import { logTarget, readConfig, type Config } from "./config.js";
+import { onCrash } from "./crash.js";
+import { createLogger, describeError, type Logger } from "./domain/log.js";
+import { startLogTransport, type LogTransport } from "./log-transport.js";
 import { Database } from "./storage/database.js";
 
 /** How long open requests have to finish after a stop signal. Closing the database then takes 5 s at most. */
 const STOP_TIMEOUT_MS = 10_000;
+
+/** How long the last log lines have to reach the hosted service. It runs while the database closes. */
+const FLUSH_TIMEOUT_MS = 4000;
 
 /** The part of `process` that the server uses. */
 export interface Host {
@@ -14,18 +19,39 @@ export interface Host {
   readonly stdout: { write(text: string): unknown };
   readonly stderr: { write(text: string): unknown };
   on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  on(event: "uncaughtException", listener: (error: Error) => void): unknown;
+  on(event: "unhandledRejection", listener: (reason: unknown) => void): unknown;
 }
 
 /** Runs the service until SIGINT or SIGTERM and returns its exit code: 0 only after a clean stop. */
 export async function runServer(host: Host): Promise<number> {
+  let hosted: LogTransport | undefined;
+  const toStdout = (line: string) => {
+    host.stdout.write(`${line}\n`);
+  };
+  const log = createLogger((line) => {
+    toStdout(line);
+    hosted?.write(line);
+  });
+  const flush = async () => hosted?.close(FLUSH_TIMEOUT_MS);
+  // First of all, so that Node never prints an error itself, with its message and stack.
+  const crash = onCrash(host, log, flush);
+
   const settings = readConfig(host.env);
   if ("problems" in settings) {
     host.stderr.write(`${settings.problems.join("\n")}\nFor local use, copy .env.example to .env.\n`);
     return 1;
   }
-  const { config } = settings;
-  const log = createLogger((line) => host.stdout.write(`${line}\n`));
+  const target = logTarget(settings.config);
+  // The transport reports its own trouble to stdout alone, or each failure would make a new line to send.
+  if (target) hosted = startLogTransport(target, createLogger(toStdout));
 
+  const exitCode = await Promise.race([crash.exitCode, serve(host, settings.config, log, flush)]);
+  // A stop signal during the flush of a crash must not turn it into a clean stop.
+  return crash.seen() ? crash.exitCode : exitCode;
+}
+
+async function serve(host: Host, config: Config, log: Logger, flush: () => Promise<void>): Promise<number> {
   // Before the start, so that no signal is lost. The listeners stay, or a second signal would kill a server that stops.
   const stopSignal = new Promise<void>((resolve) => {
     host.on("SIGINT", resolve);
@@ -47,6 +73,6 @@ export async function runServer(host: Host): Promise<number> {
     log.error("failed", { port: config.PORT, ...describeError(error) });
     return 1;
   } finally {
-    await database?.close();
+    await Promise.allSettled([database?.close(), flush()]);
   }
 }
