@@ -25,6 +25,7 @@ Without a global pnpm, write `corepack pnpm` in place of `pnpm`.
 | `pnpm db:seed`                       | Add the test organization and project; a second run adds nothing      |
 | `pnpm db:status`                     | List each migration and its state; fail unless all are applied        |
 | `pnpm dev:token`                     | Print a token of the issuer that `pnpm dev` started                   |
+| `pnpm log:check`                     | Send one line to the hosted log service; needs `LOG_TOKEN`            |
 | `node scripts/check-action-pins.mjs` | Fail on a GitHub Action that is not pinned to a commit SHA            |
 
 Before you open a pull request, run build, lint, format:check, typecheck and test.
@@ -49,7 +50,9 @@ npx pharn-guard@<version> check --base origin/main --test-integrity block
 
 `<version>` is the one beside the `pharn-dev/pharn-guard` pin in `ci.yml`.
 
-The job names are required checks: rename one only together with `.github/rulesets/main.json`.
+`.github/workflows/hosted-logs.yml` sends one log line to the hosted service on every push to `main`. It gets a secret, so it never runs on a pull request.
+
+The job names of `ci.yml` are required checks: rename one only together with `.github/rulesets/main.json`.
 
 ## Module boundary
 
@@ -78,6 +81,8 @@ The job names are required checks: rename one only together with `.github/rulese
 - **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
+- **Redaction:** `src/domain/redact.ts` decides what a line may hold, on stdout and in the hosted service. A new event or field goes there, a field with a check of its value. Nothing is logged outside the `Logger`: no `console`, no other use of `src/log-transport.ts`, and no write to stdout or stderr, except the settings to fix when the server cannot start.
+- **Uncaught errors:** `src/crash.ts` logs the first one by name and code, flushes the log and exits with 1.
 - **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) give a test the API in its own process, the second on a new, migrated database. Both accept the tokens of the `startIssuer()` (`dev/issuer.ts`) they are given.
 
 ```ts
