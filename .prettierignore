@@ -4,3 +4,6 @@ pnpm-lock.yaml
 .github/
 # Kept identical to the copy in pharn-dev/pharn-loop (.github/rulesets/README.md).
 scripts/check-action-pins.mjs
+
+# Written by drizzle-kit.
+drizzle/meta/

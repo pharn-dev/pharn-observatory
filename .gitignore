@@ -13,3 +13,7 @@ coverage/
 .claude/settings.local.json
 .claude/worktrees/
 CLAUDE.local.md
+
+# Supabase CLI, local state
+supabase/.branches/
+supabase/.temp/

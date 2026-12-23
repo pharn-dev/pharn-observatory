@@ -1,0 +1,27 @@
+CREATE SCHEMA IF NOT EXISTS extensions;
+--> statement-breakpoint
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+--> statement-breakpoint
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA extensions;
+--> statement-breakpoint
+CREATE SCHEMA IF NOT EXISTS partman;
+--> statement-breakpoint
+CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA partman;
+--> statement-breakpoint
+-- pg_cron can exist only in the database that cron.database_name names, so a test database goes without it.
+-- Any other database is an error: without pg_cron, no scheduled job would run and nothing would say so.
+DO $$
+BEGIN
+  IF current_database() = current_setting('cron.database_name', true) THEN
+    CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
+  ELSIF current_database() NOT LIKE 'observatory\_test\_%' THEN
+    RAISE EXCEPTION 'pg_cron belongs in the database cron.database_name names, not in %', current_database();
+  END IF;
+END
+$$;
+--> statement-breakpoint
+-- Supabase grants every new table in public to its API roles. This service has no such API.
+-- It holds for tables created by the role that runs the migrations.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role;
+--> statement-breakpoint
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role;

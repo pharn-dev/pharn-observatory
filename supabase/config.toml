@@ -1,0 +1,24 @@
+# The local and CI database. Only `supabase db start` is used (`pnpm db:start`).
+project_id = "pharn-observatory"
+
+[db]
+port = 54322
+# The major version of a new hosted Supabase project (docs/decisions/0002-postgres-on-supabase.md).
+major_version = 17
+
+# Drizzle applies the migrations in drizzle/. The CLI applies and seeds nothing.
+[db.migrations]
+enabled = false
+
+[db.seed]
+enabled = false
+
+# Off, because each would pull an image of its own on the first start.
+[auth]
+enabled = false
+
+[storage]
+enabled = false
+
+[realtime]
+enabled = false

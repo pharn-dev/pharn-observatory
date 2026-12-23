@@ -13,6 +13,17 @@ const MAY_IMPORT = {
   storage: ["storage", "domain"],
 };
 
+/** Where src may use a package. A package that is not listed here has no rule. */
+const PACKAGE_RULES = [
+  {
+    // What opens a connection. A second connection could run a query without an organization id.
+    names: /^(?:postgres|drizzle-orm\/postgres-js)(?:\/|$)/,
+    files: ["storage/database.ts", "storage/migrations.ts"],
+    messageId: "connection",
+  },
+  { names: /^(?:drizzle-orm|drizzle-kit)(?:\/|$)/, files: ["storage/"], messageId: "database" },
+];
+
 /**
  * A package, a Node built-in, or a relative path with ".." only at its start. Node and TypeScript can read any other
  * spelling (an absolute path, a URL, an escape, a query) differently, so the rule refuses it.
@@ -21,7 +32,7 @@ const PLAIN_IMPORT = /^(?:node:|\.\/|(?:\.\.\/)+)?[\w@-][\w@.-]*(?:\/[\w@-][\w@.
 
 /**
  * Resolves every relative import of a file in a layer and refuses a target outside the layers it may import, a file
- * directly under src included. It is a rule of its own because ESLint keeps only the last options given for a rule: a
+ * directly under src included, and every package outside the files that may use it. It is a rule of its own because ESLint keeps only the last options given for a rule: a
  * second use of no-restricted-imports, such as one for a package, would switch the boundary off.
  */
 const moduleBoundary = {
@@ -31,12 +42,15 @@ const moduleBoundary = {
     messages: {
       denied: "src/{{layer}} may import only {{allowed}} (AGENTS.md, Module boundary).",
       unclear: "Write a package name or a relative path with .. only at its start, as a plain string (AGENTS.md).",
+      database: "Only src/storage may use the database library (AGENTS.md, Module boundary).",
+      connection: "Only database.ts and migrations.ts connect. Query through Database.forOrganization (AGENTS.md).",
     },
   },
   create(context) {
-    const [layer] = path.relative(SRC, context.filename).split(path.sep);
-    if (!Object.hasOwn(MAY_IMPORT, layer)) return {};
-    const allowed = MAY_IMPORT[layer];
+    const file = path.relative(SRC, context.filename).split(path.sep).join("/");
+    const [layer] = file.split("/");
+    // A file directly under src belongs to no layer: only the package rules hold for it.
+    const allowed = Object.hasOwn(MAY_IMPORT, layer) ? MAY_IMPORT[layer] : undefined;
 
     function check(node, source) {
       if (!source) return;
@@ -44,7 +58,19 @@ const moduleBoundary = {
         context.report({ node, messageId: "unclear" });
         return;
       }
-      if (!/^\.{1,2}(?:\/|$)/.test(source.value)) return;
+      if (!/^\.{1,2}(?:\/|$)/.test(source.value)) {
+        const rule = PACKAGE_RULES.find(({ names }) => names.test(source.value));
+        if (
+          rule &&
+          !rule.files.some(
+            (allowedFile) => file === allowedFile || (allowedFile.endsWith("/") && file.startsWith(allowedFile)),
+          )
+        ) {
+          context.report({ node, messageId: rule.messageId });
+        }
+        return;
+      }
+      if (!allowed) return;
       const target = path.resolve(path.dirname(context.filename), source.value);
       const [targetLayer] = path.relative(SRC, target).split(path.sep);
       if (allowed.includes(targetLayer)) return;

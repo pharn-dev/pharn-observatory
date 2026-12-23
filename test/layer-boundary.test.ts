@@ -40,6 +40,18 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/domain/probe.ts", 'import "../domain/%2e%2e/api/x.js";'],
     ["src/domain/probe.ts", 'import "../domain//../api/x.js";'],
     ["src/domain/probe.ts", 'import "typescript/../../src/api/x.js";'],
+    // The database library outside src/storage.
+    ["src/domain/probe.ts", 'import { sql } from "drizzle-orm";'],
+    ["src/api/probe.ts", 'import type { SQL } from "drizzle-orm";'],
+    ["src/api/probe.ts", 'export { pgTable } from "drizzle-orm/pg-core";'],
+    ["src/api/probe.ts", 'export const x = await import("drizzle-kit/api");'],
+    ["src/api/probe.ts", 'export type X = import("postgres").Sql;'],
+    ["src/probe.ts", 'import postgres from "postgres";'],
+    ["src/probe.ts", 'import "drizzle-orm";'],
+    // A connection of its own inside src/storage.
+    ["src/storage/probe.ts", 'import postgres from "postgres";'],
+    ["src/storage/schema/probe.ts", 'import { drizzle } from "drizzle-orm/postgres-js";'],
+    ["src/storage/schema/database.ts", 'import { drizzle } from "drizzle-orm/postgres-js";'],
   ])("refuses in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(1);
   });
@@ -54,6 +66,12 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/domain/probe.ts", 'import { x } from "some-package/api/x.js";'],
     ["src/domain/probe.ts", 'import { x } from "node:fs/promises";'],
     ["src/domain/probe.ts", 'import { x } from "@scope/package/x.js";'],
+    ["src/probe.ts", 'import { x } from "./api/x.js";'],
+    ["src/storage/probe.ts", 'import { eq } from "drizzle-orm";'],
+    ["src/storage/schema/probe.ts", 'import { pgTable } from "drizzle-orm/pg-core";'],
+    ["src/storage/database.ts", 'import postgres from "postgres";'],
+    ["src/storage/migrations.ts", 'import { migrate } from "drizzle-orm/postgres-js/migrator";'],
+    ["src/api/probe.ts", 'import { x } from "postgres-date";'],
   ])("allows in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(0);
   });
