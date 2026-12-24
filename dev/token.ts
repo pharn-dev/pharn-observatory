@@ -4,7 +4,7 @@ const query = new URLSearchParams({ organization });
 for (const permission of permissions) query.append("permission", permission);
 
 try {
-  const response = await fetch(`${process.env.CALLER_ISSUER ?? ""}/token?${query.toString()}`);
+  const response = await fetch(new URL(`/token?${query.toString()}`, process.env.CALLER_ISSUER));
   if (!response.ok) throw new Error(`The issuer answered ${String(response.status)}`);
   console.log(await response.text());
 } catch {

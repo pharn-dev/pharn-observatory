@@ -32,7 +32,7 @@ const LOGGED: Record<keyof LogFields, readonly (string | number)[]> = {
   durationMs: [0, 2001],
   port: [0, 4100, 65535],
   error: ["Error", "TimeoutError", "PostgresError", "unknown"],
-  code: ["ECONNREFUSED", "42P01", "ERR_JWT_EXPIRED", "NO_TOKEN", "aud"],
+  code: ["ECONNREFUSED", "42P01", "ERR_JWT_EXPIRED", "NO_TOKEN", "aud", "org_id", "permissions"],
   dropped: [1, 1000],
 };
 

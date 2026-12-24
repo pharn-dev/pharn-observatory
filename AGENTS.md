@@ -65,7 +65,7 @@ The job names of `ci.yml` are required checks: rename one only together with `.g
 - `pnpm lint` enforces the table for relative imports of every kind, and `test/layer-boundary.test.ts` tests that rule. An import in a layer is a package name or a relative path with `..` only at its start; the rule refuses any other spelling.
 - The database library is used only in `src/storage`, and only `database.ts` and `migrations.ts` there open a connection. The same rule enforces both.
 - The HTTP framework is used only in `src/api`. The same rule enforces it.
-- The token library `jose` is used only in `src/api/caller-token.ts`. The same rule enforces it.
+- The token library `jose` is used only in `src/api/caller-token.ts`, and Hono's own token modules (`hono/jwt`, `hono/jwk`, `hono/bearer-auth`, `hono/utils/jwt`) nowhere. The same rule enforces both.
 - The files directly under `src` put the layers together: `config.ts` reads the environment, `server.ts` starts and stops the service, `main.ts` is the process.
 - No layer imports a file directly under `src`, or one outside it. The same rule refuses both.
 - `dev/` holds the local token issuer, for `pnpm dev` and the tests. It is not part of the build, and `src` never imports it.
@@ -73,17 +73,17 @@ The job names of `ci.yml` are required checks: rename one only together with `.g
 ## Server
 
 - **Routes:** register every route in `createApp` (`src/api/app.ts`) and nowhere else.
-- **Auth:** every route starts with exactly one declaration of `src/api/auth.ts`. `createApp` throws on a route without one, so neither the tests nor the server start.
+- **Auth:** every route starts with exactly one declaration of `src/api/auth.ts`. `createApp` throws on a route without one, so neither the tests nor the server start. A nested app with its own `onError` is refused too: its handler would answer in place of the fixed refusals.
   - `callerToken`: needs a verified token ([decision 0004](docs/decisions/0004-caller-token.md)). Use this one.
   - `publicRoute`: open to anyone. Only `/health` and `/health/ready`, and a test keeps it so.
   - `ingestKey` (CORE-1295) and `internal` (CORE-1307): reserved, and refuse every call for now.
-- **Organization:** a handler takes it from `c.var.caller.organizationId` and nowhere else; lint refuses `toOrganizationId` in `src/api` outside `caller-token.ts`. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
+- **Organization:** a handler takes it from `c.var.caller.organizationId` and nowhere else. In `src/api` outside `caller-token.ts`, lint refuses every import of `src/domain/organization-id.ts` (a parameter has the type `Caller["organizationId"]`) and every assertion or type argument that names `Caller`. It goes by names, so `as never`, an alias of the type or a helper in another layer gets past it: write none. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
 - **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
 - **Crashes:** `src/crash.ts` logs an error that nothing caught as one `crashed` line on stderr, sends it to the hosted service and exits with 1. Add no other `uncaughtException` handler.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
 - **Redaction:** `src/domain/redact.ts` decides what a line may hold, on stdout and in the hosted service. A new event or field goes there, a field with a check of its value. Nothing is logged outside the `Logger`: no `console`, no other use of `src/log-transport.ts`, and no write to stdout or stderr, except the settings to fix when the server cannot start.
-- **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) give a test the API in its own process, the second on a new, migrated database. Both accept the tokens of the `startIssuer()` (`dev/issuer.ts`) they are given. `test/main.test.ts` covers the real process.
+- **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) call the API inside the test process, without a port or a server; the second also makes a new, migrated database. Both accept the tokens of the `startIssuer()` (`dev/issuer.ts`) they are given. `test/main.test.ts` covers the real process.
 
 ```ts
 app.get("/things", callerToken, requirePermission("things:read"), async (c) =>

@@ -1,7 +1,17 @@
 import { z } from "zod";
 
+const CALLER_URL = "an https:// URL, or http:// on 127.0.0.1, localhost or [::1] with NODE_ENV=development";
+
+/** `protocol` is for this machine. Elsewhere only https:// is safe: the keys that tokens are checked with come from there. */
 const callerUrl = (protocol: RegExp) =>
-  z.url({ protocol, hostname: /./, error: "an https:// URL, or http:// with NODE_ENV=development" });
+  z.union(
+    [
+      z.url({ protocol: /^https$/, hostname: /./ }),
+      // Compared with the host that the URL parser finds, as `fetch` does.
+      z.url({ protocol, hostname: /^(?:127\.0\.0\.1|localhost|\[::1\])$/ }),
+    ],
+    CALLER_URL,
+  );
 
 /** Where Axiom stores logs in the EU: its edge deployment EU Central 1 (AWS). */
 const AXIOM_EU = "https://eu-central-1.aws.edge.axiom.co";

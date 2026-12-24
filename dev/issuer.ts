@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 export interface Issuer {
+  /** The `iss` of its tokens. */
   readonly url: string;
   readonly jwksUrl: string;
   /** A valid token for `org_test`, except for what the arguments replace. A claim set to undefined is left out. */
@@ -17,9 +18,10 @@ const KEY_ID = "local";
 
 /**
  * Stands in for pharn-api in development and tests: signs tokens as docs/decisions/0004-caller-token.md says, and serves
- * the key set. The key is made here, at each start, and never leaves this process. Port 0 takes any free port.
+ * the key set. The key is made here, at each start, and never leaves this process. `issuer` is an http:// URL of this
+ * machine: the tokens carry it exactly as it is written, and the server listens on its port. Without it, on a free one.
  */
-export async function startIssuer(port = 0): Promise<Issuer> {
+export async function startIssuer(issuer?: string): Promise<Issuer> {
   const { privateKey, publicKey } = await generateKeyPair("ES256");
   const publicJwk = { ...(await exportJWK(publicKey)), kid: KEY_ID, alg: "ES256", use: "sig" };
 
@@ -32,9 +34,12 @@ export async function startIssuer(port = 0): Promise<Issuer> {
     });
   const listener = getRequestListener(app.fetch);
   const server = createServer((request, response) => void listener(request, response));
-  server.listen(port, "127.0.0.1");
+  const address = new URL(issuer ?? "http://127.0.0.1:0");
+  // `localhost` can mean 127.0.0.1 and ::1. `fetch` tries both, so one is enough.
+  server.listen(Number(address.port || 80), address.hostname === "[::1]" ? "::1" : "127.0.0.1");
   await once(server, "listening");
-  const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  address.port = String((server.address() as AddressInfo).port);
+  const url = issuer ?? address.origin;
 
   function sign(claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
@@ -46,7 +51,7 @@ export async function startIssuer(port = 0): Promise<Issuer> {
 
   return {
     url,
-    jwksUrl: `${url}/.well-known/jwks.json`,
+    jwksUrl: new URL("/.well-known/jwks.json", address).href,
     sign,
     async close() {
       const closed = once(server, "close");

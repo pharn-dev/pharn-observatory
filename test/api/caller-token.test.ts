@@ -67,6 +67,8 @@ describe("a token that is not valid gets 401", () => {
   it.each<[string, string, () => Promise<string>]>([
     ["expired", "ERR_JWT_EXPIRED", () => issuer.sign({ iat: now() - 60, exp: now() - 11 })],
     ["for another audience", "aud", () => issuer.sign({ aud: "pharn-api" })],
+    ["for this audience and another", "aud", () => issuer.sign({ aud: ["pharn-api", "observatory"] })],
+    ["for a list of this audience alone", "aud", () => issuer.sign({ aud: ["observatory"] })],
     ["of another issuer", "iss", () => issuer.sign({ iss: "https://other.example" })],
     ["without an expiry", "exp", () => issuer.sign({ exp: undefined })],
     ["without an issue time", "iat", () => issuer.sign({ iat: undefined })],
@@ -106,16 +108,18 @@ describe("a token that is not valid gets 401", () => {
     }
   });
 
-  it.each([
-    { org_id: "org a" },
-    { org_id: undefined },
-    { org_id: ["org_a"] },
-    { permissions: "errors:read" },
-    { permissions: undefined },
-    { sub: undefined },
-    { sub: "" },
-  ])("with the claim %j", async (claims) => {
+  it.each<[string, Record<string, unknown>]>([
+    ["org_id", { org_id: "org a" }],
+    ["org_id", { org_id: undefined }],
+    ["org_id", { org_id: ["org_a"] }],
+    ["permissions", { permissions: "errors:read" }],
+    ["permissions", { permissions: ["errors:read", 1] }],
+    ["permissions", { permissions: undefined }],
+    ["sub", { sub: undefined }],
+    ["sub", { sub: "" }],
+  ])("with a wrong %s: %j", async (code, claims) => {
     await expectRefusal(await call(await issuer.sign(claims)), 401, "unauthorized");
+    expect(lastLine()).toMatchObject({ level: "info", status: 401, error: "Refusal", code });
   });
 });
 
@@ -155,8 +159,12 @@ describe("the key set", () => {
     );
   });
 
-  it("gives 503 for a body that is not a key set", async () => {
-    await expectUnavailable(await server((_request, response) => response.end("{}")));
+  it.each([
+    ["{}", { error: "JWKSInvalid", code: "ERR_JWKS_INVALID" }],
+    ["<html>", { error: "SyntaxError", code: "ERR_JOSE_GENERIC" }],
+  ])("gives 503 for a body that is not a key set, and the log says why: %s", async (body, why) => {
+    await expectUnavailable(await server((_request, response) => response.end(body)));
+    expect(lastLine()).toMatchObject(why);
   });
 
   it("gives 503 after 3 seconds of silence", { timeout: 20_000 }, async () => {
@@ -165,6 +173,7 @@ describe("the key set", () => {
     const start = performance.now();
     await expectUnavailable(`http://${new URL(silent.url).host}/`);
     expect(performance.now() - start).toBeLessThan(4500);
+    expect(lastLine()).toMatchObject({ error: "TimeoutError", code: "ERR_JWKS_TIMEOUT" });
   });
 
   it("is not fetched for every call while it is down, and is used again once it is back", async () => {

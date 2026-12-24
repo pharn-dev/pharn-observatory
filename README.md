@@ -48,7 +48,7 @@ The server checks them when it starts. It stops with exit code 1 and names each 
 | ----------------- | -------- | ----------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`    | yes      | The Postgres database, as a `postgresql://` URL. `pnpm dev` migrates and seeds this one         |
 | `PORT`            | no       | The port on this machine that the server listens on; 4100 by default                            |
-| `NODE_ENV`        | no       | `production` (the default) or `development`, which alone allows `http://` in the two URLs below |
+| `NODE_ENV`        | no       | `production` (the default) or `development`, which allows local `http://` URLs in the two below |
 | `CALLER_ISSUER`   | yes      | Who signs the caller tokens, as an `https://` URL equal to their `iss`                          |
 | `CALLER_JWKS_URL` | yes      | The `https://` URL of the issuer's public keys                                                  |
 | `LOG_TOKEN`       | no       | The token of the hosted log service. Without it no log line is sent                             |

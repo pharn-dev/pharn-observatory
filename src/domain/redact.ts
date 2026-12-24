@@ -36,7 +36,7 @@ const FIELDS = {
   // The name of an error class.
   error: text(/^(?:[A-Z][A-Za-z0-9]{0,63}|unknown)$/),
   // Such as ECONNREFUSED, a SQLSTATE, or the token claim that failed.
-  code: text(/^(?:[A-Z][A-Z0-9_]{1,63}|[0-9A-Z]{5}|aud|exp|iat|iss|nbf|sub|typ)$/),
+  code: text(/^(?:[A-Z][A-Z0-9_]{1,63}|[0-9A-Z]{5}|aud|exp|iat|iss|nbf|org_id|permissions|sub|typ)$/),
   // How many log lines did not reach the hosted service.
   dropped: whole(0, 1e9),
 };
