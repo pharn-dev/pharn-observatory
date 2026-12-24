@@ -45,4 +45,38 @@ describe("the server process", { timeout: 30_000 }, () => {
     expect(events.map(({ event }) => event)).toEqual(["listening", "request", "request", "stopping", "stopped"]);
     expect(err()).toBe("");
   });
+
+  /** Starts the server, stops reading these outputs, as `| head -1` does, and sends a request, which it logs. */
+  async function breakOutputs(...outputs: ("stdout" | "stderr")[]) {
+    const { child, lines, exit, err } = start({ ...CALLER_SETTINGS, DATABASE_URL: UNREACHABLE_URL, PORT: "0" });
+    try {
+      const [line] = (await once(lines, "line")) as [string];
+      for (const output of outputs) {
+        child[output].destroy();
+        await once(child[output], "close");
+      }
+      const { port } = JSON.parse(line) as { port: number };
+      // The server may end before its answer arrives.
+      await fetch(`http://127.0.0.1:${String(port)}/health`).catch(() => undefined);
+      return { code: await exit, err: err() };
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }
+
+  it("ends with one log line, without a message or a stack, when stdout breaks", async () => {
+    const { code, err } = await breakOutputs("stdout");
+    expect(code).toEqual([1, null]);
+    expect(JSON.parse(err)).toEqual({
+      time: expect.any(String) as string,
+      level: "error",
+      event: "crashed",
+      error: "Error",
+      code: "EPIPE",
+    });
+  });
+
+  it("ends when stderr is broken as well", async () => {
+    expect((await breakOutputs("stdout", "stderr")).code).toEqual([1, null]);
+  });
 });
