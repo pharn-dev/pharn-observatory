@@ -1,9 +1,12 @@
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { Writable } from "node:stream";
+import { parseEnv } from "node:util";
 import { Hono } from "hono";
 import { expect, it, vi } from "vitest";
 import { startHttpServer } from "../src/api/http-server.js";
 import { flush, runServer } from "../src/server.js";
+import { CALLER_SETTINGS } from "./support/settings.js";
 import { silentPostgres, UNREACHABLE_URL } from "./support/silent-postgres.js";
 
 class FakeHost extends EventEmitter {
@@ -33,9 +36,18 @@ it("does not start without a required variable, and names it", async () => {
   expect(host.out).toBe("");
 });
 
+it("does not start with the local token issuer in production", async () => {
+  const example = parseEnv(readFileSync(".env.example", "utf8"));
+  const host = new FakeHost({ ...example, NODE_ENV: "production" });
+  expect(await runServer(host)).toBe(1);
+  expect(host.err).toContain("CALLER_ISSUER is not valid");
+  expect(host.err).toContain("CALLER_JWKS_URL is not valid");
+  expect(host.out).toBe("");
+});
+
 it("fails when the port is taken", async () => {
   const other = await startHttpServer(new Hono(), 0);
-  const host = new FakeHost({ DATABASE_URL: UNREACHABLE_URL, PORT: String(other.port) });
+  const host = new FakeHost({ ...CALLER_SETTINGS, DATABASE_URL: UNREACHABLE_URL, PORT: String(other.port) });
   expect(await runServer(host)).toBe(1);
   expect(host.events()).toMatchObject([{ event: "failed", port: other.port, code: "EADDRINUSE" }]);
   await other.stop(1000);
@@ -43,7 +55,7 @@ it("fails when the port is taken", async () => {
 
 it("answers an open request after a stop signal, then stops cleanly", { timeout: 20_000 }, async () => {
   const postgres = await silentPostgres();
-  const host = new FakeHost({ DATABASE_URL: postgres.url, PORT: "0" });
+  const host = new FakeHost({ ...CALLER_SETTINGS, DATABASE_URL: postgres.url, PORT: "0" });
   const exitCode = runServer(host);
   await vi.waitFor(() => {
     expect(host.out).toContain("listening");

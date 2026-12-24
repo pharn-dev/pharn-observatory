@@ -16,3 +16,4 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The `projects` table, and `pnpm db:seed` for a test organization with a test project (CORE-1338).
 - CI applies the migrations to the hosted development database after each merge to `main`, once that project exists. It is the one database not on this machine that the `db:*` commands accept, and only with the refs that tell it from pharn-app's projects (CORE-1339).
 - Row level security on the record of migrations too, and a test that reads every table as `anon` and `authenticated` (CORE-1339).
+- Every route declares who may call it, and the service does not start with one that does not. A caller token of pharn-api is verified against its key set, and decides the organization that a route reads. `pnpm dev` runs a local token issuer, and `pnpm dev:token` prints a token. An existing `.env` needs `NODE_ENV`, `CALLER_ISSUER` and `CALLER_JWKS_URL` from `.env.example` (CORE-1340).

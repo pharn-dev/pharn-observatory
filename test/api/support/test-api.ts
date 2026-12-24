@@ -1,24 +1,37 @@
 import type { Hono } from "hono";
+import type { Issuer } from "../../../dev/issuer.js";
 import { createApp } from "../../../src/api/app.js";
+import { createCallerVerifier } from "../../../src/api/caller-token.js";
 import { createLogger } from "../../../src/domain/log.js";
 import { Database } from "../../../src/storage/database.js";
 import { createTestDatabase, type TestDatabase } from "../../storage/support/test-database.js";
 
+/** For the tests that need no token: nothing answers there. */
+const NO_ISSUER = { url: "https://issuer.example", jwksUrl: "http://127.0.0.1:1/jwks.json" };
+
+type TrustedIssuer = Pick<Issuer, "url" | "jwksUrl">;
+
 export interface TestApi {
   readonly app: Hono;
+  readonly database: Database;
   /** Every line logged so far. */
   readonly lines: readonly string[];
   request(path: string, init?: RequestInit): Promise<Response>;
   close(): Promise<void>;
 }
 
-/** The API in this process, without a port, on the database at `url`. Close it in `afterAll`. */
-export function testApi(url: string): TestApi {
+/**
+ * The API in this process, without a port, on the database at `url`. It accepts the tokens of `issuer`, which comes from
+ * `startIssuer()` (dev/issuer.ts). Close it in `afterAll`.
+ */
+export function testApi(url: string, issuer: TrustedIssuer = NO_ISSUER): TestApi {
   const lines: string[] = [];
   const database = new Database(url);
-  const app = createApp({ database, log: createLogger((line) => lines.push(line)) });
+  const verifyCaller = createCallerVerifier(issuer.url, issuer.jwksUrl);
+  const app = createApp({ database, log: createLogger((line) => lines.push(line)), verifyCaller });
   return {
     app,
+    database,
     lines,
     request: async (path, init) => app.request(path, init),
     close: () => database.close(),
@@ -26,9 +39,11 @@ export function testApi(url: string): TestApi {
 }
 
 /** The API on a new, migrated database of its own. `close` also drops that database. */
-export async function createTestApi(): Promise<TestApi & { readonly testDatabase: TestDatabase }> {
+export async function createTestApi(
+  issuer?: TrustedIssuer,
+): Promise<TestApi & { readonly testDatabase: TestDatabase }> {
   const testDatabase = await createTestDatabase();
-  const api = testApi(testDatabase.url);
+  const api = testApi(testDatabase.url, issuer);
   return {
     ...api,
     testDatabase,

@@ -15,7 +15,8 @@
   "packageManager": "pnpm@11.29.1+sha512.c13adfdbf6ba9addb9714ca4dc9538819d49c16ed3f142ff1d509c259df825378f6884aa6c673b0c67ded5d08e7ca5e052393a4d638f72ef3981472989836c73",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "node -e \"fs.cpSync('.env.example', '.env', { force: false })\" && supabase db start && tsc -p tsconfig.build.json && node --env-file=.env dist/storage/bin/migrations.js apply && node --env-file=.env dist/storage/bin/seed.js && node --env-file=.env dist/main.js",
+    "dev": "node -e \"fs.cpSync('.env.example', '.env', { force: false })\" && supabase db start && tsc -p tsconfig.build.json && node --env-file=.env dist/storage/bin/migrations.js apply && node --env-file=.env dist/storage/bin/seed.js && node --env-file=.env --import ./dev/preload.ts dist/main.js",
+    "dev:token": "node --env-file=.env dev/token.ts",
     "start": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env dist/main.js",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
@@ -34,6 +35,7 @@
     "@hono/node-server": "2.1.13",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.5",
+    "jose": "6.3.1",
     "postgres": "4.3.0",
     "zod": "4.6.7"
   },

@@ -28,10 +28,17 @@ const plainWord = (value: unknown) => (typeof value === "string" && /^\w{1,64}$/
 
 /**
  * What a log line may say about an error: its name and code. Never the message or the stack, which can hold content.
- * Drizzle wraps what the database driver threw, so the cause says more than the wrapper.
+ * Drizzle and fetch wrap what went wrong below them, so the innermost cause says the most. When it has no code, the
+ * nearest one above it does: jose's code says that the key set timed out, and its cause only that something did.
  */
 export function describeError(error: unknown): LogFields {
   if (!(error instanceof Error)) return { error: "unknown" };
-  const source: Error & { code?: unknown } = error.cause instanceof Error ? error.cause : error;
-  return { error: plainWord(source.name), code: plainWord(source.code) };
+  let source: Error & { code?: unknown } = error;
+  let code = plainWord(source.code);
+  // A limit, because causes can form a ring.
+  for (let depth = 0; depth < 5 && source.cause instanceof Error; depth += 1) {
+    source = source.cause;
+    code = plainWord(source.code) ?? code;
+  }
+  return { error: plainWord(source.name), code };
 }

@@ -2,18 +2,23 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Logger } from "../domain/log.js";
 import type { Database } from "../storage/database.js";
+import { provideVerifier, requireDeclarations } from "./auth.js";
+import type { VerifyCaller } from "./caller-token.js";
 import { healthRoutes } from "./health.js";
 import { logRequests } from "./request-log.js";
 
 export interface AppDependencies {
   readonly database: Database;
   readonly log: Logger;
+  readonly verifyCaller: VerifyCaller;
 }
 
-/** The whole HTTP API. Every route is registered here and nowhere else. */
-export function createApp({ database, log }: AppDependencies): Hono {
+/** The whole HTTP API. Every route is registered here and nowhere else, and one without an auth declaration throws. */
+export function createApp({ database, log, verifyCaller }: AppDependencies): Hono {
   const app = new Hono();
-  app.use(logRequests(log));
+  // The log comes first, so that it has the refused calls too.
+  const middleware = [logRequests(log), provideVerifier(verifyCaller)];
+  app.use(...middleware);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   // Hono's own handler prints the error with its message and stack. The request's log line has its name and code.
   app.onError((error, c) => {
@@ -24,5 +29,6 @@ export function createApp({ database, log }: AppDependencies): Hono {
   });
 
   app.route("/health", healthRoutes(database));
+  requireDeclarations(app, middleware);
   return app;
 }

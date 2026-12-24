@@ -15,7 +15,8 @@
     "noFallthroughCasesInSwitch": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "rewriteRelativeImportExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "test", "drizzle.config.ts", "vitest.config.ts"]
+  "include": ["src", "dev", "test", "drizzle.config.ts", "vitest.config.ts"]
 }
