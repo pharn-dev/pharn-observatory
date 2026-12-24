@@ -14,3 +14,4 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The HTTP server with `/health` and `/health/ready`, settings checked at start, JSON logs with a request id, and a clean stop. An error outside a request ends it with one log line and exit code 1. `pnpm dev` runs all of it with one command (CORE-1338).
 - `pnpm dev`, `db:migrate`, `db:seed` and `db:status` refuse a database that is not on this machine (CORE-1338).
 - The `projects` table, and `pnpm db:seed` for a test organization with a test project (CORE-1338).
+- Every route declares who may call it, and the service does not start with one that does not. A caller token of pharn-api is verified against its key set, and decides the organization that a route reads. `pnpm dev` runs a local token issuer, and `pnpm dev:token` prints a token. An existing `.env` needs `NODE_ENV`, `CALLER_ISSUER` and `CALLER_JWKS_URL` from `.env.example` (CORE-1340).

@@ -29,14 +29,28 @@ Ctrl+C stops the server: open requests get 10 seconds to finish. The database ke
 
 To leave your global commands alone, skip `corepack enable` and write `corepack pnpm` in place of `pnpm`.
 
+### Call it with a token
+
+Every route except the two health endpoints needs a caller token. In production pharn-api signs it; locally, `pnpm dev` runs a token issuer on port 4101 with a new key at every start. While it runs, print a token for the test organization, or for another one with permissions:
+
+```bash
+pnpm --silent dev:token
+pnpm --silent dev:token org_test some:permission
+```
+
+A token is valid for 5 minutes. Send it as `Authorization: Bearer <token>`. No route needs one yet: the first arrives with the first feature. `pnpm start` runs no issuer, so with the local settings such a route answers 503 there. [Decision 0004](docs/decisions/0004-caller-token.md) describes the token.
+
 ### Variables
 
 The server checks them when it starts. It stops with exit code 1 and names each one that is missing or not valid.
 
-| Variable       | Required | What it is                                                                              |
-| -------------- | -------- | --------------------------------------------------------------------------------------- |
-| `DATABASE_URL` | yes      | The Postgres database, as a `postgresql://` URL. `pnpm dev` migrates and seeds this one |
-| `PORT`         | no       | The port on this machine that the server listens on; 4100 by default                    |
+| Variable          | Required | What it is                                                                                      |
+| ----------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`    | yes      | The Postgres database, as a `postgresql://` URL. `pnpm dev` migrates and seeds this one         |
+| `PORT`            | no       | The port on this machine that the server listens on; 4100 by default                            |
+| `NODE_ENV`        | no       | `production` (the default) or `development`, which allows local `http://` URLs in the two below |
+| `CALLER_ISSUER`   | yes      | Who signs the caller tokens, as an `https://` URL equal to their `iss`                          |
+| `CALLER_JWKS_URL` | yes      | The `https://` URL of the issuer's public keys                                                  |
 
 ## Database
 
