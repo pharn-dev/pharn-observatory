@@ -1,0 +1,23 @@
+import { toOrganizationId } from "../domain/organization-id.js";
+import { runOnDatabase, type Print } from "./command.js";
+import { Database } from "./database.js";
+import { projects } from "./schema/projects.js";
+
+const ORGANIZATION = "org_test";
+const PROJECT = "project_test";
+
+/** Runs `pnpm db:seed`: one organization with one project, both made up. A second run changes nothing. */
+export async function runSeedCommand(url: string | undefined, print: Print): Promise<number> {
+  return runOnDatabase(url, print, async (databaseUrl) => {
+    const database = new Database(databaseUrl);
+    try {
+      const organization = database.forOrganization(toOrganizationId(ORGANIZATION));
+      await organization.register();
+      await organization.insertMissing(projects, { id: PROJECT });
+    } finally {
+      await database.close();
+    }
+    print(`The database has the organization ${ORGANIZATION} with the project ${PROJECT}.`);
+    return 0;
+  });
+}

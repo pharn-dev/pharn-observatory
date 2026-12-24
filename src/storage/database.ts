@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -8,18 +9,42 @@ import type { TenantTable } from "./schema/tenant-table.js";
 export type Row<T extends TenantTable> = T["$inferSelect"];
 export type NewRow<T extends TenantTable> = Omit<T["$inferInsert"], "organizationId">;
 
-/** The service's database. It runs no query itself: each one goes through `forOrganization`. */
+/**
+ * Where the driver would connect for `url`, without connecting. Only the driver knows: the query can hold another host,
+ * and `new URL` finds another host in some URLs.
+ */
+export function connectionTarget(url: string) {
+  return { hosts: postgres(url).options.host };
+}
+
+/** The service's database. Each query goes through `forOrganization`; only `ping`, which reads no table, does not. */
 export class Database {
   readonly #client: postgres.Sql;
   readonly #drizzle: PostgresJsDatabase;
 
   constructor(url: string) {
-    this.#client = postgres(url);
+    this.#client = postgres(url, {
+      // The driver would print a notice of the server to stdout, among the log lines.
+      onnotice: () => undefined,
+      // The driver's own wait before it connects again, in seconds, but 1 at most in place of 20. Until then it refuses
+      // every query, and /health/ready would answer 503 with the database already up.
+      backoff: (attempts) => (0.5 + Math.random() / 2) * Math.min(3 ** attempts / 100, 1),
+    });
     this.#drizzle = drizzle(this.#client);
   }
 
   forOrganization(organizationId: OrganizationId): OrganizationScope {
     return new OrganizationScope(this.#drizzle, organizationId);
+  }
+
+  /** Resolves when the database answers a query, and rejects when it has not within `timeoutMs`. */
+  async ping(timeoutMs: number): Promise<void> {
+    const signal = AbortSignal.timeout(timeoutMs);
+    // The signal alone sets no limit: the driver waits for a silent server to confirm the cancel.
+    const timeout = once(signal, "abort").then(() => {
+      signal.throwIfAborted();
+    });
+    await Promise.race([this.#client`select 1`.signal(signal), timeout]);
   }
 
   async close(): Promise<void> {
@@ -53,6 +78,15 @@ class OrganizationScope {
     if (rows.length === 0) return; // Drizzle throws on an empty list.
     const own = rows.map((row) => ({ ...row, organizationId: this.#organizationId }));
     await this.#drizzle.insert(table as TenantTable).values(own);
+  }
+
+  /** Inserts the row unless its key is taken, in one statement, so that two callers at once both succeed. */
+  async insertMissing<T extends TenantTable>(table: T, row: NewRow<T>): Promise<void> {
+    const own = { ...row, organizationId: this.#organizationId };
+    await this.#drizzle
+      .insert(table as TenantTable)
+      .values(own)
+      .onConflictDoNothing();
   }
 
   /** Returns how many rows changed. */

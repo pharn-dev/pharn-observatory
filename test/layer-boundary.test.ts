@@ -52,6 +52,10 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/storage/probe.ts", 'import postgres from "postgres";'],
     ["src/storage/schema/probe.ts", 'import { drizzle } from "drizzle-orm/postgres-js";'],
     ["src/storage/schema/database.ts", 'import { drizzle } from "drizzle-orm/postgres-js";'],
+    // The HTTP framework outside src/api.
+    ["src/domain/probe.ts", 'import type { Context } from "hono";'],
+    ["src/storage/probe.ts", 'import { routePath } from "hono/route";'],
+    ["src/probe.ts", 'import { serve } from "@hono/node-server";'],
   ])("refuses in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(1);
   });
@@ -72,6 +76,9 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/storage/database.ts", 'import postgres from "postgres";'],
     ["src/storage/migrations.ts", 'import { migrate } from "drizzle-orm/postgres-js/migrator";'],
     ["src/api/probe.ts", 'import { x } from "postgres-date";'],
+    ["src/api/probe.ts", 'import { routePath } from "hono/route";'],
+    ["src/api/probe.ts", 'import { serve } from "@hono/node-server";'],
+    ["src/domain/probe.ts", 'import { x } from "honolulu";'],
   ])("allows in %s: %s", async (filePath, code) => {
     expect(await boundaryErrors(filePath, code)).toBe(0);
   });

@@ -1,6 +1,5 @@
-import { applyMigrations, failureReason, migrationStatus } from "./migrations.js";
-
-type Print = (line: string) => void;
+import { runOnDatabase, type Print } from "./command.js";
+import { applyMigrations, migrationStatus } from "./migrations.js";
 
 async function apply(url: string, print: Print): Promise<number> {
   const names = await applyMigrations(url);
@@ -32,14 +31,5 @@ export async function runMigrationsCommand(
     print("Usage: migrations <apply|status>");
     return 2;
   }
-  if (!url) {
-    print("DATABASE_URL is not set. For the local database, copy .env.example to .env.");
-    return 1;
-  }
-  try {
-    return await command(url, print);
-  } catch (error) {
-    print(`Failed: ${failureReason(error)}`);
-    return 1;
-  }
+  return runOnDatabase(url, print, (databaseUrl) => command(databaseUrl, print));
 }

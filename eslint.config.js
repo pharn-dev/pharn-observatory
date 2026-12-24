@@ -22,6 +22,7 @@ const PACKAGE_RULES = [
     messageId: "connection",
   },
   { names: /^(?:drizzle-orm|drizzle-kit)(?:\/|$)/, files: ["storage/"], messageId: "database" },
+  { names: /^(?:hono|@hono\/[\w.-]+)(?:\/|$)/, files: ["api/"], messageId: "http" },
 ];
 
 /**
@@ -43,6 +44,7 @@ const moduleBoundary = {
       denied: "src/{{layer}} may import only {{allowed}} (AGENTS.md, Module boundary).",
       unclear: "Write a package name or a relative path with .. only at its start, as a plain string (AGENTS.md).",
       database: "Only src/storage may use the database library (AGENTS.md, Module boundary).",
+      http: "Only src/api may use the HTTP framework (AGENTS.md, Module boundary).",
       connection: "Only database.ts and migrations.ts connect. Query through Database.forOrganization (AGENTS.md).",
     },
   },
