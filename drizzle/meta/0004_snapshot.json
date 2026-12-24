@@ -1,0 +1,755 @@
+{
+  "id": "9dfda5cd-c845-48ec-9d61-ef3480a85e00",
+  "prevId": "bc544d6c-8569-404c-a935-0119dc4724ed",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.ingest_keys": {
+      "name": "ingest_keys",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "github_repo_id": {
+          "name": "github_repo_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_hash": {
+          "name": "key_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "visible_prefix": {
+          "name": "visible_prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ingest_keys_organization_id_idx": {
+          "name": "ingest_keys_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ingest_keys_key_hash_unique": {
+          "name": "ingest_keys_key_hash_unique",
+          "columns": [
+            {
+              "expression": "key_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ingest_keys_organization_id_organizations_id_fk": {
+          "name": "ingest_keys_organization_id_organizations_id_fk",
+          "tableFrom": "ingest_keys",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "ingest_keys_organization_id_id_pk": {
+          "name": "ingest_keys_organization_id_id_pk",
+          "columns": [
+            "organization_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ingest_keys_environment_check": {
+          "name": "ingest_keys_environment_check",
+          "value": "\"ingest_keys\".\"environment\" in ('production', 'staging', 'other')"
+        },
+        "ingest_keys_key_hash_check": {
+          "name": "ingest_keys_key_hash_check",
+          "value": "\"ingest_keys\".\"key_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "ingest_keys_visible_prefix_check": {
+          "name": "ingest_keys_visible_prefix_check",
+          "value": "\"ingest_keys\".\"visible_prefix\" ~ '^pharn_ik_[A-Za-z0-9_-]{8}$'"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.intake_counters": {
+      "name": "intake_counters",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minute": {
+          "name": "minute",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous": {
+          "name": "previous",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "intake_counters_organization_id_idx": {
+          "name": "intake_counters_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "intake_counters_organization_id_organizations_id_fk": {
+          "name": "intake_counters_organization_id_organizations_id_fk",
+          "tableFrom": "intake_counters",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "intake_counters_organization_id_scope_pk": {
+          "name": "intake_counters_organization_id_scope_pk",
+          "columns": [
+            "organization_id",
+            "scope"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.organizations": {
+      "name": "organizations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'free'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "organizations_plan_id_check": {
+          "name": "organizations_plan_id_check",
+          "value": "\"organizations\".\"plan_id\" in ('free', 'starter', 'team', 'growth', 'scale')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.production_error_commits": {
+      "name": "production_error_commits",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "production_error_id": {
+          "name": "production_error_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commit_sha": {
+          "name": "commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "production_error_commits_organization_id_idx": {
+          "name": "production_error_commits_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "production_error_commits_last_seen_at_idx": {
+          "name": "production_error_commits_last_seen_at_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_seen_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "production_error_commits_organization_id_organizations_id_fk": {
+          "name": "production_error_commits_organization_id_organizations_id_fk",
+          "tableFrom": "production_error_commits",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "production_error_commits_error_fk": {
+          "name": "production_error_commits_error_fk",
+          "tableFrom": "production_error_commits",
+          "tableTo": "production_errors",
+          "columnsFrom": [
+            "organization_id",
+            "production_error_id"
+          ],
+          "columnsTo": [
+            "organization_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "production_error_commits_pk": {
+          "name": "production_error_commits_pk",
+          "columns": [
+            "organization_id",
+            "production_error_id",
+            "commit_sha"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "production_error_commits_commit_sha_check": {
+          "name": "production_error_commits_commit_sha_check",
+          "value": "\"production_error_commits\".\"commit_sha\" ~ '^[0-9a-f]{7,40}$'"
+        },
+        "production_error_commits_count_check": {
+          "name": "production_error_commits_count_check",
+          "value": "\"production_error_commits\".\"count\" > 0"
+        },
+        "production_error_commits_seen_check": {
+          "name": "production_error_commits_seen_check",
+          "value": "\"production_error_commits\".\"first_seen_at\" <= \"production_error_commits\".\"last_seen_at\""
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.production_errors": {
+      "name": "production_errors",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "github_repo_id": {
+          "name": "github_repo_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signature": {
+          "name": "signature",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "class_name": {
+          "name": "class_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "frames": {
+          "name": "frames",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "runtime_name": {
+          "name": "runtime_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "runtime_version": {
+          "name": "runtime_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "match_outcome": {
+          "name": "match_outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_commit_sha": {
+          "name": "match_commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_path": {
+          "name": "match_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_line": {
+          "name": "match_line",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_change_id": {
+          "name": "match_change_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_landed_sha": {
+          "name": "match_landed_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_pull_request_number": {
+          "name": "match_pull_request_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_author_kind": {
+          "name": "match_author_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_merged_at": {
+          "name": "match_merged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "match_line_uncovered": {
+          "name": "match_line_uncovered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "matched_at": {
+          "name": "matched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "production_errors_organization_id_idx": {
+          "name": "production_errors_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "production_errors_identity_unique": {
+          "name": "production_errors_identity_unique",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "github_repo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "signature",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "production_errors_last_seen_at_idx": {
+          "name": "production_errors_last_seen_at_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_seen_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "production_errors_organization_id_organizations_id_fk": {
+          "name": "production_errors_organization_id_organizations_id_fk",
+          "tableFrom": "production_errors",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "production_errors_organization_id_id_pk": {
+          "name": "production_errors_organization_id_id_pk",
+          "columns": [
+            "organization_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "production_errors_environment_check": {
+          "name": "production_errors_environment_check",
+          "value": "\"production_errors\".\"environment\" in ('production', 'staging', 'other')"
+        },
+        "production_errors_origin_check": {
+          "name": "production_errors_origin_check",
+          "value": "\"production_errors\".\"origin\" in ('uncaught', 'rejection', 'handled')"
+        },
+        "production_errors_signature_check": {
+          "name": "production_errors_signature_check",
+          "value": "\"production_errors\".\"signature\" ~ '^v1:[0-9a-f]{64}$'"
+        },
+        "production_errors_count_check": {
+          "name": "production_errors_count_check",
+          "value": "\"production_errors\".\"count\" > 0"
+        },
+        "production_errors_seen_check": {
+          "name": "production_errors_seen_check",
+          "value": "\"production_errors\".\"first_seen_at\" <= \"production_errors\".\"last_seen_at\""
+        },
+        "production_errors_match_outcome_check": {
+          "name": "production_errors_match_outcome_check",
+          "value": "\"production_errors\".\"match_outcome\" in ('matched', 'no_in_app_frame', 'no_commit', 'commit_unknown', 'file_changed_later', 'older_than_history', 'history_gap', 'list_truncated')"
+        },
+        "production_errors_match_author_kind_check": {
+          "name": "production_errors_match_author_kind_check",
+          "value": "\"production_errors\".\"match_author_kind\" in ('agent', 'human')"
+        },
+        "production_errors_matched_check": {
+          "name": "production_errors_matched_check",
+          "value": "\"production_errors\".\"match_outcome\" <> 'matched' or num_nulls(\"production_errors\".\"match_path\", \"production_errors\".\"match_line\", \"production_errors\".\"match_landed_sha\") = 0"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.projects": {
+      "name": "projects",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "projects_organization_id_idx": {
+          "name": "projects_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "projects_organization_id_organizations_id_fk": {
+          "name": "projects_organization_id_organizations_id_fk",
+          "tableFrom": "projects",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "projects_organization_id_id_pk": {
+          "name": "projects_organization_id_id_pk",
+          "columns": [
+            "organization_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

@@ -2,6 +2,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runSeedCommand } from "../../src/storage/seed-command.js";
 import { allTables } from "./support/catalog.js";
+import { copyKey, insertErrors } from "./support/rows.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 
 /** What Supabase's Data API becomes for a caller with the `anon` key, and for a signed-in one. */
@@ -16,6 +17,9 @@ describe.skipIf(NO_DATABASE)("Supabase's API roles", () => {
     database = await createTestDatabase();
     // One row at least in every table of the service, or "reads nothing" would prove nothing. Add a new table's here.
     await runSeedCommand(database.url, () => undefined);
+    await copyKey(database.client, { organization: "org_test" });
+    await insertErrors(database.client, { organization: "org_test", daysAgo: 1 });
+    await database.client`insert into intake_counters values ('org_test', 'organization', now(), 1, 0)`;
     const tables = await allTables(database.client);
     all = tables.map(({ name }) => name);
     own = tables.filter(({ extension }) => !extension).map(({ name }) => name);

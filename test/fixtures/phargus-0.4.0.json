@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "runtime": { "name": "node", "version": "24.12.0" },
+  "groups": [
+    {
+      "signature": "v1:8b48f25782f85088575359a9539c04c86e5b0b07966c5ba43380adc1c489c959",
+      "class": "TypeError",
+      "code": "ERR_INVALID_ARG_TYPE",
+      "origin": "uncaught",
+      "frames": [
+        { "inApp": true, "path": "src/routes/orders.ts", "line": 87, "column": 19, "function": "createOrder" },
+        { "inApp": false, "function": "dispatch" },
+        { "inApp": false, "function": "process.processTicksAndRejections" }
+      ],
+      "commit": "3f1c9a7be2d04c58a6b7f0e19d2c4a5b6e7f8091",
+      "count": 4,
+      "firstSeen": 1796558280000,
+      "lastSeen": 1796558321250
+    },
+    {
+      "signature": "v1:f5a7802227bec25261e729dc83c0b1489edbfaee478a0a084946f18c2fbe5b13",
+      "class": "TimeoutError",
+      "origin": "rejection",
+      "frames": [{ "inApp": true, "path": ".next/server/chunks/12.js", "line": 1, "column": 4821, "unmapped": true }],
+      "commit": "3f1c9a7be2d04c58a6b7f0e19d2c4a5b6e7f8091",
+      "count": 1,
+      "firstSeen": 1796558289000,
+      "lastSeen": 1796558289000
+    }
+  ],
+  "traffic": [{ "commit": "3f1c9a7be2d04c58a6b7f0e19d2c4a5b6e7f8091", "requests": 1284, "dropped": 0 }]
+}

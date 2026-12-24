@@ -4,7 +4,7 @@ The Pharn observatory service. It takes production errors as metadata and matche
 
 It is a service of its own, with its own database. Its caller is pharn-api, which owns users, permissions and billing; the observatory has no user login.
 
-**Status:** early. The server has its health endpoints and the database, and no feature yet.
+**Status:** early. The service stores production errors and serves them to pharn-api. It does not match them to a pull request yet: that needs the landed changes (CORE-1307).
 
 ## Run
 
@@ -31,14 +31,28 @@ To leave your global commands alone, skip `corepack enable` and write `corepack 
 
 ### Call it with a token
 
-Every route except the two health endpoints needs a caller token. In production pharn-api signs it; locally, `pnpm dev` runs a token issuer on port 4101 with a new key at every start. While it runs, print a token for the test organization, or for another one with permissions:
+Every route except the two health endpoints and the intake of errors needs a caller token. In production pharn-api signs it; locally, `pnpm dev` runs a token issuer on port 4101 with a new key at every start. While it runs, print a token for the test organization, or for another one with permissions:
 
 ```bash
 pnpm --silent dev:token
 pnpm --silent dev:token org_test some:permission
 ```
 
-A token is valid for 5 minutes. Send it as `Authorization: Bearer <token>`. No route needs one yet: the first arrives with the first feature. `pnpm start` runs no issuer, so with the local settings such a route answers 503 there. [Decision 0004](docs/decisions/0004-caller-token.md) describes the token.
+A token is valid for 5 minutes. Send it as `Authorization: Bearer <token>`. `pnpm start` runs no issuer, so with the local settings such a route answers 503 there. [Decision 0004](docs/decisions/0004-caller-token.md) describes the token.
+
+### Send an error and read it back
+
+An SDK sends errors with an ingest key, which belongs to one repository and one environment. While `pnpm dev` runs, make a key, send the fixture with it, and list what is stored:
+
+```bash
+TOKEN=$(pnpm --silent dev:token org_test ingest:manage errors:read)
+INGEST=$(curl -s http://127.0.0.1:4100/v1/ingest-keys -H "Authorization: Bearer $TOKEN" \
+  --json '{ "githubRepoId": 1, "environment": "other" }' | node -p 'JSON.parse(fs.readFileSync(0)).key')
+curl http://127.0.0.1:4100/api/v1/errors -H "Authorization: Bearer $INGEST" --json @test/fixtures/phargus-0.4.0.json
+curl "http://127.0.0.1:4100/v1/error-groups?sort=count" -H "Authorization: Bearer $TOKEN"
+```
+
+The list has only errors seen in the last 30 days, and the fixture's are of 2026-12-06: when that is longer ago, send a copy with a newer `firstSeen` and `lastSeen`. [Decision 0006](docs/decisions/0006-production-errors.md) has every route, the limits and how long errors are kept.
 
 ### Variables
 

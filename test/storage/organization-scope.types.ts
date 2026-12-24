@@ -20,6 +20,8 @@ export async function refusedByTheCompiler(database: Database, id: OrganizationI
   database.forOrganization();
   // @ts-expect-error the database runs no query of its own
   void database.select;
+  // @ts-expect-error the one query without an organization takes the hash of a key, never another text
+  await database.admitIngestKey("org_a", { key: 1, organization: 1 }, 1);
   // @ts-expect-error not a tenant table
   await scope.select(organizations);
   // @ts-expect-error not a tenant table

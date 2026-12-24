@@ -78,9 +78,10 @@ A third job, **Migrate the hosted development database**, runs only on `main`, a
 - **Auth:** every route starts with exactly one declaration of `src/api/auth.ts`. `createApp` throws on a route without one, so neither the tests nor the server start. A nested app with its own `onError` is refused too: its handler would answer in place of the fixed refusals.
   - `callerToken`: needs a verified token ([decision 0004](docs/decisions/0004-caller-token.md)). Use this one.
   - `publicRoute`: open to anyone. Only `/health` and `/health/ready`, and a test keeps it so.
-  - `ingestKey` (CORE-1295) and `internal` (CORE-1307): reserved, and refuse every call for now.
-- **Organization:** a handler takes it from `c.var.caller.organizationId` and nowhere else. In `src/api` outside `caller-token.ts`, lint refuses every import of `src/domain/organization-id.ts` (a parameter has the type `Caller["organizationId"]`) and every assertion or type argument that names `Caller`. It goes by names, so `as never`, an alias of the type or a helper in another layer gets past it: write none. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
-- **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token.
+  - `ingestKey`: needs an SDK's ingest key, within its limits ([decision 0006](docs/decisions/0006-production-errors.md)). Only for the intake. Its handler takes the organization, the repository and the environment from `c.var.ingestKey`, never from the request.
+  - `internal` (CORE-1307): reserved, and refuses every call for now.
+- **Organization:** a handler takes it from `c.var.caller.organizationId`, or after `ingestKey` from `c.var.ingestKey.organizationId`, and nowhere else. In `src/api` outside `caller-token.ts`, lint refuses every import of `src/domain/organization-id.ts` (a parameter has the type `Caller["organizationId"]`) and every assertion or type argument that names `Caller`. It goes by names, so `as never`, an alias of the type or a helper in another layer gets past it: write none. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
+- **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token. The intake throws an `IntakeRefusal`: released SDKs know its bodies, so never change one. `src/api/production-errors.v1.json` is Phargus's file: change it there first.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
 - **Crashes:** `src/crash.ts` logs an error that nothing caught as one `crashed` line on stderr, sends it to the hosted service and exits with 1. Add no other `uncaughtException` handler.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
@@ -101,7 +102,8 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 
 - Define a table that holds an organization's rows with `tenantTable` (`src/storage/schema/tenant-table.ts`). It adds the non-null, indexed `organization_id` and row level security. Export the table from `src/storage/schema/index.ts`.
 - `test/storage/table-conventions.test.ts` fails on any other table that is not in its allow-list.
-- Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter.
+- Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter. Its SQL can be in a file of its own beside `database.ts`, which then calls it with the organization id.
+- Two things run without an organization, and nothing else may: `Database.admitIngestKey`, which finds the organization of an ingest key, and the hourly job `purge_expired_errors` in the database.
 - Do not log a Drizzle error as it is: its message holds the query's parameters. Nor a connection error: it names the host. `failureReason` in `src/storage/migrations.ts` returns what may be printed.
 
 **Migrations**
@@ -148,7 +150,7 @@ This is the list of the product decision of 2026-12-06, upheld by decision D6 of
 
 ### Organization
 
-Every query filters by organization id. A storage function takes the organization id as an argument, and there is no read across organizations.
+Every query filters by organization id. A storage function takes the organization id as an argument, and there is no read across organizations. [Database](#database) names the two exceptions.
 
 ### pharn-app
 

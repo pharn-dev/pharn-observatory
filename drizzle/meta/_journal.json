@@ -29,6 +29,20 @@
       "when": 1798059960519,
       "tag": "0003_migration_record_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798115381848,
+      "tag": "0004_production_errors",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798115382384,
+      "tag": "0005_purge_expired_errors",
+      "breakpoints": true
     }
   ]
 }
