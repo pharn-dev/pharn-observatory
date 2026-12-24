@@ -17,7 +17,7 @@ describe.skipIf(NO_DATABASE)("Supabase's API roles", () => {
     database = await createTestDatabase();
     // One row at least in every table of the service, or "reads nothing" would prove nothing. Add a new table's here.
     await runSeedCommand(database.url, () => undefined);
-    await copyKey(database.client);
+    await copyKey(database.client, { organization: "org_test" });
     await insertErrors(database.client, { organization: "org_test", daysAgo: 1 });
     await database.client`insert into intake_counters values ('org_test', 'organization', now(), 1, 0)`;
     const tables = await allTables(database.client);
