@@ -227,18 +227,22 @@ class OrganizationScope {
     return recordFixPullRequest(this.#drizzle, this.#organizationId, event);
   }
 
-  /** Matches those of the errors that need it, until `signal` aborts. The rest stay as they are. */
+  /** Matches those of the errors that need it. None starts once `signal` has aborted: the rest stay as they are. */
   async matchErrors(errorIds: readonly string[], signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
     await this.#matchEach(await findErrorsToMatch(this.#drizzle, this.#organizationId, errorIds), signal);
   }
 
-  /** Matches the repository's errors that have no answer, `limit` at most, until `signal` aborts. */
+  /** Matches the repository's errors that have no answer, `limit` at most. None starts once `signal` has aborted. */
   async matchPendingErrors(githubRepoId: number, limit: number, signal: AbortSignal): Promise<void> {
     await this.#matchEach(await findPendingErrors(this.#drizzle, this.#organizationId, githubRepoId, limit), signal);
   }
 
-  /** One at a time. A match that fails does not hold up the others; the first failure is thrown at the end. */
+  /**
+   * One at a time. `signal` does not stop a match under way. That takes milliseconds, unless it waits for a lock, and
+   * the driver cancels a statement after 5 s. A match that fails does not hold up the others; the first failure is
+   * thrown at the end.
+   */
   async #matchEach(errorIds: readonly string[], signal: AbortSignal): Promise<void> {
     const failures: unknown[] = [];
     for (const id of errorIds) {

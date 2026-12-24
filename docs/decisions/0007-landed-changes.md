@@ -86,14 +86,15 @@ A change is stored once for its organization, repository and head. A second reco
 
 ## Decision: when an error is matched
 
-1. **After a report,** in the same process, once Phargus has its answer: the errors of the report that have no match, run on another commit, or have an answer that is an hour old and may be corrected. One at a time, for at most 5 seconds after the answer.
-2. **With a landed change,** before the answer: at most 100 errors of the repository that have no match, the ones seen last first, for at most 5 seconds.
+1. **After a report,** in the same process, once Phargus has its answer: the errors of the report that have no match, run on another commit, or have an answer that is an hour old and may be corrected. One at a time, and none starts later than 5 seconds after the answer.
+2. **With a landed change,** before the answer: at most 100 errors of the repository that have no match, the ones seen last first. None starts later than 5 seconds after the change is stored.
 3. **A landed change first takes back** each answer that it can correct, however many there are, and those errors are `pending` again. What step 2 does not reach stays `pending` until the next change or report.
    - **A new change** takes back the answers that did not know its commit, the ones whose walk ended where it continues, the ones whose walk ended at the oldest change until now when it landed before that one, and the ones of a short commit that now fits two heads.
    - **A second record** takes back the answers that its change decided, but only when it changes what a match reads: the base, the list of files or the pull request. When it replaces a known base, it also takes back the answers that a change decided to which the old base led.
-4. A walk reads at most 200 landed changes, and follows a file through at most 10 older names. A short commit that fits two heads names neither.
-5. A match and the recording of a landed change lock the organization's row. So a match either sees the change, or its answer is taken back.
-6. A match that fails is one log line, `match failed`. It changes no answer: a landed change that is stored gets 200.
+4. A match under way is not stopped when the 5 seconds are over, and the answer to a landed change waits for it. It takes milliseconds, unless it waits for a lock. A statement that takes longer than 5 seconds is cancelled, and its match fails.
+5. A walk reads at most 200 landed changes, and follows a file through at most 10 older names. A short commit that fits two heads names neither.
+6. These lock the organization's row, and so run one after the other: a match, the recording of a landed change, the check of which errors of a report need a match, and each batch of the purge. So a match either sees a landed change, or its answer is taken back. No landed change is deleted while a match reads it. And the check sees the answer of a match that was under way, and replaces one for a commit that is no longer the latest.
+7. A match that fails is one log line, `match failed`. It changes no answer: a landed change that is stored gets 200.
 
 ## Decision: retention
 
@@ -113,4 +114,5 @@ Landed changes and the events are kept as long as the errors of the organization
 - Until pharn-api sends landed changes, a new error says `commit_unknown` in place of `pending`. The change of its commit corrects it.
 - On Free, a landed change is deleted after 30 days. A deployment that runs longer than that gets `commit_unknown` for its new errors, as in pharn-app.
 - pharn-app takes the most complete of several runs of a commit. Here the second record completes the first.
+- A landed change waits while the purge deletes a batch of its organization. When that takes longer than 5 seconds, it gets 503, and pharn-api sends it again.
 - A record that arrives after an erasure makes the organization again. The task that adds erasure has to deal with it.

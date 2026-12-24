@@ -48,6 +48,8 @@ describe("a landed change", () => {
     ["PULL_REQUEST_INCIDENT_IDS", withPullRequest({ incidentIds: Array(11).fill("a") })],
     ["VERDICT", change({ verdict: "maybe" })],
     ["AGENT_HINT", change({ agentHint: "opened by someone" })],
+    ["AGENT_HINT", change({ agentHint: "" })],
+    ["AGENT_HINT", change({ agentHint: "a".repeat(65) })],
     ["CHANGES_FILES", change(listing({ path: "a.ts" }, { path: "a.ts" }))],
     ["CHANGES_FILES", change({ changes: { files: Array(3001).fill(plain), truncated: false } })],
     ["CHANGES_TRUNCATED", change({ changes: { files: [] } })],
@@ -67,6 +69,10 @@ describe("a landed change", () => {
     ["9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z"],
   ])("may have landed at %s", (landedAt, inUtc) => {
     expect(LANDED_CHANGE.parse(change({ landedAt })).landedAt).toEqual(new Date(inUtc));
+  });
+
+  it.each(["claude-code", "_agent", ".agent", "-agent", "7", "a".repeat(64)])("may name the agent %s", (agentHint) => {
+    expect(check(change({ agentHint }))).toBeUndefined();
   });
 
   it.each([

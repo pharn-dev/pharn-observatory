@@ -1,13 +1,16 @@
 import { readFile } from "node:fs/promises";
+import { eq } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startIssuer, type Issuer } from "../../dev/issuer.js";
 import { toOrganizationId } from "../../src/domain/organization-id.js";
 import type { ErrorFrame } from "../../src/domain/production-errors/payload.js";
 import { runSeedCommand } from "../../src/storage/seed-command.js";
 import { MAX_HISTORY, matchError } from "../../src/storage/matches.js";
+import { productionErrorCommits } from "../../src/storage/schema/production-errors.js";
 import { NEVER_STORED } from "../../src/domain/never-stored.js";
+import { waitForBlocked } from "../storage/support/locks.js";
 import { copyKey } from "../storage/support/rows.js";
 import { NO_DATABASE, SETUP_TIMEOUT } from "../storage/support/test-database.js";
 import { group, payload } from "../support/errors-payload.js";
@@ -775,31 +778,45 @@ describe.skipIf(NO_DATABASE)("landed changes", () => {
     expect(await stored(broken)).toMatchObject({ outcome: "matched" });
   });
 
-  /** The connections to this database that wait for a lock. The view has those to the databases of other tests too. */
-  const blocked = (client: postgres.TransactionSql) => client`
-    select distinct pid from pg_locks where not granted and pid in (
-      select pid from pg_locks where database = (select oid from pg_database where datname = current_database())
-    )`;
-
   it("are not missed by a match that has read the history when they arrive", async () => {
     const [older, newer] = [sha(), sha()];
     await send(landed(newer, older, landedAt(2)));
     const id = await addError({ commits: [newer] });
     const { matching, sending } = await api.testDatabase.client.begin(async (transaction) => {
-      const waiting = (count: number) =>
-        vi.waitFor(async () => expect(await blocked(transaction)).toHaveLength(count), {
-          timeout: 4000,
-        });
       await transaction`lock table landed_change_files in access exclusive mode`;
       const matching = match([id]);
       // The match knows by now that nothing older is stored, and waits for the files.
-      await waiting(1);
+      await waitForBlocked(transaction, 1);
       const sending = send(landed(older, sha(), { ...landedAt(1), changes: null }));
-      await waiting(2);
+      await waitForBlocked(transaction, 2);
       return { matching, sending };
     });
     await Promise.all([matching, sending]);
     expect(await stored(id)).toMatchObject({ outcome: "history_gap", decided: older });
+  });
+
+  it("give the answer for the latest commit when a match under way has read the one before", async () => {
+    const [older, newer] = [sha(), sha()];
+    await send(landed(older, null, { ...landedAt(1), ...listing(ADDS_THE_LINE) }));
+    await send(landed(newer, older, { ...landedAt(2), ...listing({ path: "src/charge.ts", addedLines: [[1, 2]] }) }));
+    const id = await addError({ commits: [older] });
+    await match([id]);
+    expect(await stored(id)).toMatchObject({ outcome: "matched", commit: older });
+    await seeOn(id, newer, 2);
+    const { first, second } = await api.testDatabase.client.begin(async (transaction) => {
+      await transaction`lock table landed_change_files in access exclusive mode`;
+      const first = match([id]);
+      // This match is for the newer commit, and now waits for the files.
+      await waitForBlocked(transaction, 1);
+      // As a report does that saw the error on the older commit again. The stored answer is still the one for that.
+      const scope = api.database.forOrganization(toOrganizationId("org_a"));
+      await scope.update(productionErrorCommits, { lastSeenAt: at(3) }, eq(productionErrorCommits.commitSha, older));
+      const second = match([id]);
+      await waitForBlocked(transaction, 2);
+      return { first, second };
+    });
+    await Promise.all([first, second]);
+    expect(await stored(id)).toMatchObject({ outcome: "matched", commit: older });
   });
 
   it("match what Phargus reports, and a failure there is one line of the log", async () => {

@@ -1,5 +1,6 @@
 -- Landed changes and the events of fix pull requests are kept as long as errors are. This is the procedure of
--- 0005_purge_expired_errors.sql, which has the reasons for its shape, with two more tables. Its job and its rights stay.
+-- 0005_purge_expired_errors.sql, which has the reasons for its shape, with two more tables and the lock of a match. Its
+-- job and its rights stay.
 CREATE OR REPLACE PROCEDURE public.purge_expired_errors(budget interval DEFAULT '1 minute') LANGUAGE plpgsql AS $$
 DECLARE
   stop_at CONSTANT timestamptz := clock_timestamp() + budget;
@@ -32,6 +33,10 @@ BEGIN
         OR (SELECT min(opened_at) FROM public.fix_pull_requests WHERE organization_id = kept.id) < cutoff
       ORDER BY random()
     LOOP
+      -- The lock of a match (matchError), until the COMMIT below. A match reads the history in several statements. A
+      -- change deleted between two of them would leave it with a wrong answer for good. The lock comes before every
+      -- DELETE, as a match takes it before it writes: in another order the two could wait for each other.
+      PERFORM id FROM public.organizations WHERE id = organization.id FOR NO KEY UPDATE;
       -- The time is also in the outer condition: a row that is seen again meanwhile is checked again, and stays.
       DELETE FROM public.production_error_commits
       WHERE organization_id = organization.id AND last_seen_at < organization.cutoff

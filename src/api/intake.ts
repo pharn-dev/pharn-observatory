@@ -8,7 +8,7 @@ import { ingestKey, type IngestKeyEnv } from "./auth.js";
 import { IntakeRefusal } from "./intake-refusal.js";
 import { checkPayload } from "./payload.js";
 
-/** How long after its answer the errors of a report are matched. Those that are left wait for the next report. */
+/** How long after its answer the last match of a report may start. Errors that are left wait for the next report. */
 const MATCH_TIMEOUT_MS = 5000;
 
 /** The largest body that fits the schema is a little smaller. */

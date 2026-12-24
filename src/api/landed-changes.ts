@@ -13,7 +13,10 @@ import { currentRequestId } from "./request-log.js";
 const MAX_CHANGE_BYTES = 5 * 1024 * 1024;
 const MAX_FIX_BYTES = 4096;
 
-/** The most errors that one record has matched, and for how long. A stop gives an open request 10 s. */
+/**
+ * The most errors that one record has matched, and how long after it is stored the last match may start. A stop gives
+ * an open request 10 s.
+ */
 const MAX_MATCHES = 100;
 const MATCH_TIMEOUT_MS = 5000;
 

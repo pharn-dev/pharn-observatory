@@ -50,7 +50,13 @@ it("drops what waits at a stop, and lets the match under way end", async () => {
 
 it("does not wait for a match that never ends", async () => {
   const { background } = start();
-  background.run(1000, () => new Promise(() => undefined));
+  const started = Promise.withResolvers<void>();
+  background.run(1000, () => {
+    started.resolve();
+    return new Promise(() => undefined);
+  });
+  // A stop before the match has started would only drop it.
+  await started.promise;
   const begin = performance.now();
   await background.stop(30);
   expect(performance.now() - begin).toBeLessThan(500);

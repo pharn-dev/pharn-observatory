@@ -105,7 +105,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - `test/storage/table-conventions.test.ts` fails on any other table that is not in its allow-list.
 - Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter. Its SQL can be in a file of its own beside `database.ts`, which then calls it with the organization id.
 - Two things run without an organization, and nothing else may: `Database.admitIngestKey`, which finds the organization of an ingest key, and the hourly job `purge_expired_errors` in the database.
-- What reads or takes back a match runs in a transaction that starts with `lockOrganization`, as `matchError` and `recordLandedChange` do. Without it, a match can miss a landed change that arrives meanwhile.
+- What makes a match, takes one back or decides from its answer whether to make another runs in a transaction that starts with `lockOrganization`, as `matchError`, `recordLandedChange` and `findErrorsToMatch` do. What deletes landed changes locks the same row before its first delete, as `purge_expired_errors` does. Without the lock, a match can miss a landed change, a report or a deletion that comes meanwhile.
 - Do not log a Drizzle error as it is: its message holds the query's parameters. Nor a connection error: it names the host. `failureReason` in `src/storage/migrations.ts` returns what may be printed.
 
 **Migrations**

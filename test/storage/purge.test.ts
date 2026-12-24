@@ -1,5 +1,7 @@
+import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PLAN_IDS, type PlanId } from "../../src/domain/plans.js";
+import { waitForBlocked } from "./support/locks.js";
 import { insertErrors, insertLandedChange } from "./support/rows.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 
@@ -59,6 +61,33 @@ describe.skipIf(NO_DATABASE)("the purge of expired errors", () => {
     for (let index = 0; index < 51; index += 1)
       await insertLandedChange(client, { organization: "org_a", daysAgo: 31 + index });
     await purge();
+    expect(await client`select from landed_changes`).toHaveLength(0);
+    expect(await client`select from fix_pull_requests`).toHaveLength(0);
+  });
+
+  it("waits for a match under way before it deletes anything", async () => {
+    const { client, url } = database;
+    await insertErrors(client, { organization: "org_a", daysAgo: 31 });
+    await insertLandedChange(client, { organization: "org_a", daysAgo: 31 });
+    const other = postgres(url, { max: 1 });
+    try {
+      const { purging } = await other.begin(async (transaction) => {
+        // What a match holds until it ends.
+        await transaction`select id from organizations where id = 'org_a' for no key update`;
+        const purging = purge().execute();
+        await waitForBlocked(transaction, 1);
+        // The purge would hold a row that it has deleted and not committed yet, and this leaves such a row out.
+        for (const table of ["production_error_commits", "production_errors", "landed_changes", "fix_pull_requests"]) {
+          const rows = await transaction.unsafe(`select organization_id from ${table} for update skip locked`);
+          expect(rows).toHaveLength(1);
+        }
+        return { purging };
+      });
+      await purging;
+    } finally {
+      await other.end();
+    }
+    expect([await errorIds(), await commitCount()]).toEqual([[], 0]);
     expect(await client`select from landed_changes`).toHaveLength(0);
     expect(await client`select from fix_pull_requests`).toHaveLength(0);
   });

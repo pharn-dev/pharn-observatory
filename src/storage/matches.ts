@@ -45,8 +45,8 @@ interface ErrorRow extends Record<string, unknown> {
  * Matches an error with the landed change that added its line, and stores the answer. At most six statements, however
  * long the history is. Returns undefined when the organization has no such error.
  *
- * The lock keeps a landed change from being recorded in between. So either the match sees the change, or the change
- * comes after the answer and takes it back (`takeAnswersBack`).
+ * The lock keeps a landed change from being recorded or deleted in between. So either the match sees the change, or the
+ * change comes after the answer and takes it back (`takeAnswersBack`).
  */
 export async function matchError(
   handle: Handle,
@@ -261,7 +261,10 @@ interface StateRow extends Record<string, unknown> {
   readonly commit_sha: string | null;
 }
 
-/** Those of `errorIds` that need a match (`needsRematch`), the ones seen last first. */
+/**
+ * Those of `errorIds` that need a match (`needsRematch`), the ones seen last first. The lock is that of `matchError`: a
+ * match under way may have read a commit that is no longer the latest, and only its answer shows that.
+ */
 export async function findErrorsToMatch(
   handle: Handle,
   organizationId: OrganizationId,
@@ -272,11 +275,14 @@ export async function findErrorsToMatch(
     errorIds.map((id) => sql`${id}::uuid`),
     sql`, `,
   );
-  const rows = await handle.execute<StateRow>(sql`
-    select error.id, error.match_outcome, error.match_commit_sha, error.matched_at::text, latest.commit_sha
-    from ${productionErrors} as error ${latestCommit}
-    where error.organization_id = ${organizationId} and error.id in (${ids})
-    order by error.last_seen_at desc, error.id`);
+  const rows = await handle.transaction(async (transaction) => {
+    await lockOrganization(transaction, organizationId);
+    return transaction.execute<StateRow>(sql`
+      select error.id, error.match_outcome, error.match_commit_sha, error.matched_at::text, latest.commit_sha
+      from ${productionErrors} as error ${latestCommit}
+      where error.organization_id = ${organizationId} and error.id in (${ids})
+      order by error.last_seen_at desc, error.id`);
+  });
   const now = new Date();
   const due = rows.filter((row) =>
     needsRematch(
@@ -292,7 +298,10 @@ export async function findErrorsToMatch(
   return due.map(({ id }) => id);
 }
 
-/** Those of the repository that have no answer, the ones seen last first. */
+/**
+ * Those of the repository that have no answer, the ones seen last first. It needs no lock, because `matchError` reads
+ * each of them again under its own.
+ */
 export async function findPendingErrors(
   handle: Handle,
   organizationId: OrganizationId,

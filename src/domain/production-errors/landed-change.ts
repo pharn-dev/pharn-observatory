@@ -67,7 +67,7 @@ export const LANDED_CHANGE = z.strictObject({
   verdict: z.enum(VERDICTS).nullable(),
   agentHint: z
     .string()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)
+    .regex(/^[A-Za-z0-9_.-]{1,64}$/)
     .nullable(),
   /** Null when the run did not list its files. */
   changes: z
