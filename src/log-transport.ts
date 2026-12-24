@@ -15,6 +15,8 @@ const REQUEST_TIMEOUT_MS = 3000;
 const ATTEMPTS = 3;
 /** Times the number of the attempt that failed. */
 const RETRY_DELAY_MS = 1000;
+/** Once the transport closes: from the start of one attempt to the next, as a request that hung has waited already. */
+const LAST_RETRY_INTERVAL_MS = 500;
 const REPORT_INTERVAL_MS = 60_000;
 
 interface Failure {
@@ -63,6 +65,8 @@ export function startLogTransport(target: LogTarget, log: Logger): LogTransport 
   let sending: Promise<void> | undefined;
   let closed: Promise<void> | undefined;
   let done = false;
+  /** The attempt of the lines in flight. Closing starts the count again, for the lines that join them then. */
+  let attempt = 0;
   let endPause = () => {};
 
   let dropped = 0;
@@ -82,9 +86,8 @@ export function startLogTransport(target: LogTarget, log: Logger): LogTransport 
     report();
   }
 
-  /** Ends early when the transport closes. */
+  /** Ends early when the transport closes, and when its time is up. */
   async function pause(ms: number): Promise<void> {
-    if (closed) return;
     const { promise, resolve } = Promise.withResolvers<undefined>();
     endPause = () => {
       resolve(undefined);
@@ -94,23 +97,33 @@ export function startLogTransport(target: LogTarget, log: Logger): LogTransport 
     clearTimeout(timer);
   }
 
+  /** The lines that wait join those in flight. When a batch cannot hold them all, the newest go first. */
+  function fillBatch(): void {
+    const lines = [...inFlight, ...queued];
+    inFlight = lines.slice(-MAX_QUEUED);
+    queued = lines.slice(0, -MAX_QUEUED);
+  }
+
   async function deliver(): Promise<void> {
-    for (let attempt = 1; ; attempt += 1) {
+    for (attempt = 1; ; attempt += 1) {
+      const next = performance.now() + LAST_RETRY_INTERVAL_MS;
       const failure = await post(target, inFlight);
       if (!failure || done) return;
       if (!failure.retry || attempt === ATTEMPTS) {
         lose(failure.lost, failure.why);
         return;
       }
-      await pause(RETRY_DELAY_MS * attempt);
+      await pause(closed ? Math.max(0, next - performance.now()) : RETRY_DELAY_MS * attempt);
+      if (done) return;
+      // There may be no time for another request, so this one takes the line of a crash along.
+      if (closed) fillBatch();
     }
   }
 
   async function sendAll(): Promise<void> {
     while (queued.length > 0 && !done) {
-      await pause(BATCH_DELAY_MS);
-      inFlight = queued;
-      queued = [];
+      if (!closed) await pause(BATCH_DELAY_MS);
+      fillBatch();
       await deliver();
       if (done) return;
       inFlight = [];
@@ -134,6 +147,7 @@ export function startLogTransport(target: LogTarget, log: Logger): LogTransport 
     if (left > 0) lose(left, { code: "FLUSH_TIMEOUT" });
     report();
     done = true;
+    endPause();
   }
 
   return {
@@ -149,6 +163,7 @@ export function startLogTransport(target: LogTarget, log: Logger): LogTransport 
     },
     close(timeoutMs) {
       closed ??= Promise.resolve().then(() => finish(timeoutMs));
+      attempt = 0;
       endPause();
       return closed;
     },

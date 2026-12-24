@@ -160,6 +160,86 @@ describe("the hosted log transport", () => {
     expect(closed).toBe(true);
     expect(reports()).toMatchObject([{ dropped: 2, code: "FLUSH_TIMEOUT" }]);
   });
+
+  it("spreads its last attempts, for a service that is back within a second", async () => {
+    const back = performance.now() + 900;
+    fetchMock.mockImplementation(() => answer(performance.now() < back ? 503 : 200));
+    const { transport, reports } = start();
+    transport.write(line(1));
+    void transport.close(4000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(reports()).toEqual([]);
+  });
+
+  it("gives up after a second when the service is down, long before its time is up", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    const { transport, reports } = start();
+    transport.write(line(1));
+    const closed = vi.fn();
+    void transport.close(4000).then(closed);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(closed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(closed).toHaveBeenCalled();
+    expect(reports()).toMatchObject([{ dropped: 1, error: "TypeError" }]);
+  });
+
+  it("leaves no timer and sends nothing more when its time is up between two attempts", async () => {
+    fetchMock.mockImplementation(() => answer(503));
+    const { transport, reports } = start();
+    transport.write(line(1));
+    void transport.close(300);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(reports()).toMatchObject([{ dropped: 1, code: "FLUSH_TIMEOUT" }]);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the waiting lines along when it closes while an older batch hangs, and counts each once", async () => {
+    fetchMock.mockImplementation(
+      () => new Promise((_resolve, reject) => setTimeout(reject, 3000, new DOMException("", "TimeoutError"))),
+    );
+    const { transport, reports } = start();
+    transport.write(line(1));
+    await vi.advanceTimersByTimeAsync(1000);
+    transport.write(line(2));
+    void transport.close(4000);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(sent()).toMatchObject([[{ n: 1 }], [{ n: 1 }, { n: 2 }]]);
+    expect(reports()).toMatchObject([{ dropped: 2, code: "FLUSH_TIMEOUT" }]);
+  });
+
+  it("ends a pause that runs when it closes, and gives the lines that join three attempts", async () => {
+    fetchMock.mockImplementation(() => answer(503));
+    const { transport, reports } = start();
+    transport.write(line(1));
+    // The second attempt fails, and a pause of 2 seconds starts.
+    await vi.advanceTimersByTimeAsync(2000);
+    transport.write(line(2));
+    void transport.close(4000);
+    await vi.advanceTimersByTimeAsync(100);
+    transport.write(line(3));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(sent().map((batch) => batch.map(({ n }) => n))).toEqual([[1], [1], [1, 2], [1, 2, 3], [1, 2, 3]]);
+    expect(reports()).toMatchObject([{ dropped: 3, status: 503 }]);
+  });
+
+  it("sends 1000 lines at most in one request when it closes, the newest first, and loses none", async () => {
+    fetchMock.mockImplementationOnce(() => answer(503));
+    const { transport, reports } = start();
+    for (let n = 1; n <= 1000; n += 1) transport.write(line(n));
+    await vi.advanceTimersByTimeAsync(1000);
+    for (let n = 1001; n <= 1600; n += 1) transport.write(line(n));
+    await transport.close(4000);
+    expect(sent().map((batch) => [batch.length, batch[0]?.n, batch.at(-1)?.n])).toEqual([
+      [1000, 1, 1000],
+      [1000, 601, 1600],
+      [600, 1, 600],
+    ]);
+    expect(reports()).toEqual([]);
+  });
 });
 
 describe("the hosted log transport over HTTP", { timeout: 20_000 }, () => {

@@ -61,7 +61,7 @@ The server checks them when it starts. It stops with exit code 1 and names each 
 
 The service writes its log to stdout. With a `LOG_TOKEN` it also sends each line to a hosted service in the EU: **Axiom**, in its edge deployment **EU Central 1 (AWS)**. Both get the same line, after everything on the [never-stored list](AGENTS.md#never-stored) is removed. When the hosted service is down, lines are lost and counted on stdout (`hosted logs failed`); requests do not wait. [Decision 0005](docs/decisions/0005-hosted-logs.md) has the reasons.
 
-The setting that decides the region is **Settings > General > Edge deployment** of the Axiom organization. It is fixed when the organization is created. The service does not start with a token and any other Axiom host, unless `LOG_REGION=eu` states that the host is in the EU. That is a statement: the service cannot check it.
+The setting that decides the region is **Settings > General > Edge deployment** of the Axiom organization. It is fixed when the organization is created. With a token, the service does not start with any other host of Axiom, whatever `LOG_REGION` says. For a host that is not one of Axiom, `LOG_REGION=eu` states that it is in the EU. That is a statement: the service cannot check it.
 
 ### Set it up
 

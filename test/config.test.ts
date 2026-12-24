@@ -112,9 +112,25 @@ describe("the hosted log settings", () => {
 
   it.each([
     "https://api.axiom.co",
+    "https://API.axiom.co.",
     "https://us-east-1.aws.edge.axiom.co",
-    "https://eu-central-1.aws.edge.axiom.co.example.com",
+    "https://us-east-1.aws.edge.axiom.co:8443",
     "https://eu-central-1.aws.edge.axiom.co:8443",
+    // London: the name of an AWS region can start with eu- outside the EU.
+    "https://eu-west-2.aws.edge.axiom.co",
+  ])("refuse %s whatever the service and the stated region", (LOG_ENDPOINT) => {
+    const rule = "It must be https://eu-central-1.aws.edge.axiom.co for a host of Axiom, whatever LOG_REGION says.";
+    for (const LOG_SERVICE of ["axiom", "better-stack"]) {
+      const env = { LOG_TOKEN: token, LOG_SERVICE, LOG_ENDPOINT };
+      expect(read(env)).toEqual([`LOG_ENDPOINT is not valid. ${rule}`]);
+      expect(read({ ...env, LOG_REGION: "eu" })).toEqual([`LOG_ENDPOINT is not valid. ${rule}`]);
+    }
+  });
+
+  it.each([
+    // Neither is a host of Axiom.
+    "https://eu-central-1.aws.edge.axiom.co.example.com",
+    "https://notaxiom.co",
   ])("refuse %s for Axiom unless the region is stated", (LOG_ENDPOINT) => {
     const env = { LOG_TOKEN: token, LOG_ENDPOINT };
     expect(read(env)).toEqual([

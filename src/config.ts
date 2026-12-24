@@ -66,9 +66,16 @@ const DEVELOPMENT_VARIABLES = VARIABLES.extend({
 
 export type Config = z.output<typeof VARIABLES>;
 
+/** A host of Axiom. Axiom says where each one stores its data, so LOG_REGION does not count for them. */
+const AXIOM_HOST = /(?:^|\.)axiom\.co\.?$/;
+
 /** What is wrong with the log settings together. They count only with a token: without one, nothing is sent. */
 function logProblems({ LOG_TOKEN, LOG_SERVICE, LOG_ENDPOINT, LOG_REGION }: Config): string[] {
   if (LOG_TOKEN === undefined) return [];
+  const endpoint = new URL(LOG_ENDPOINT ?? AXIOM_EU);
+  if (AXIOM_HOST.test(endpoint.hostname) && endpoint.origin !== AXIOM_EU) {
+    return [`LOG_ENDPOINT is not valid. It must be ${AXIOM_EU} for a host of Axiom, whatever LOG_REGION says.`];
+  }
   if (LOG_SERVICE === "better-stack") {
     return [
       ...(LOG_ENDPOINT ? [] : ["LOG_ENDPOINT is not set. It must be the https:// ingesting host of the source."]),
@@ -76,7 +83,7 @@ function logProblems({ LOG_TOKEN, LOG_SERVICE, LOG_ENDPOINT, LOG_REGION }: Confi
       ...(LOG_REGION ? [] : [`LOG_REGION is not set. It must be ${STATES_EU}.`]),
     ];
   }
-  if (LOG_ENDPOINT === undefined || LOG_REGION || new URL(LOG_ENDPOINT).origin === AXIOM_EU) return [];
+  if (LOG_REGION || endpoint.origin === AXIOM_EU) return [];
   return [`LOG_ENDPOINT is not valid. It must be ${AXIOM_EU}, or another host in the EU with LOG_REGION=eu.`];
 }
 

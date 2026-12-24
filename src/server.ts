@@ -12,7 +12,7 @@ import { Database } from "./storage/database.js";
 /** How long open requests have to finish after a stop signal. Closing the database then takes 5 s at most. */
 const STOP_TIMEOUT_MS = 10_000;
 
-/** How long the last log lines have to reach the hosted service. It runs while the database closes. */
+/** How long the last log lines have to reach the hosted service. In a stop it starts when the database has closed. */
 const HOSTED_LOGS_TIMEOUT_MS = 4000;
 
 /** The part of `process` that the server uses. */
@@ -84,7 +84,11 @@ async function serve(
     log.error("failed", { port: config.PORT, ...describeError(error) });
     return 1;
   } finally {
-    await Promise.allSettled([database?.close(), closeHosted()]);
+    // An error here leaves the hosted logs open, for the line of the crash that it becomes.
+    await database?.close();
+    // That failed the queries of requests that were cut off. They log their end within this turn.
+    await setTimeout(0);
+    await closeHosted();
   }
 }
 
