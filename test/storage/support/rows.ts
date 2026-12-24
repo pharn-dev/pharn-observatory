@@ -50,3 +50,25 @@ export async function insertErrors(
     select id from added`;
   return rows.map(({ id }) => id);
 }
+
+/** Adds a landed change with two files, and the open pull request that came before it. */
+export async function insertLandedChange(
+  client: postgres.Sql,
+  { organization, daysAgo }: Pick<SeenErrors, "organization" | "daysAgo">,
+): Promise<void> {
+  await client`insert into organizations (id) values (${organization}) on conflict do nothing`;
+  await client`
+    with added as (
+      insert into landed_changes (organization_id, github_repo_id, head_sha, landed_at, files_listed, files_truncated,
+        incident_ids)
+      values (${organization}, 777, encode(substr(sha256(gen_random_uuid()::text::bytea), 1, 20), 'hex'),
+        now() - make_interval(days => ${daysAgo}::int), true, false, '{inc_1}')
+      returning organization_id, id
+    )
+    insert into landed_change_files (organization_id, landed_change_id, path, status, added_lines, hunks,
+      lines_truncated)
+    select organization_id, id, path, 'modified', '[]', '[]', false from added, unnest('{a.ts,b.ts}'::text[]) as path`;
+  await client`
+    insert into fix_pull_requests (organization_id, incident_id, github_repo_id, pull_request_number, opened_at)
+    values (${organization}, 'inc_1', 777, ${daysAgo + 1}, now() - make_interval(days => ${daysAgo}::int))`;
+}

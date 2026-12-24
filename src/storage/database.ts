@@ -4,6 +4,7 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type { IngestKeyHash } from "../domain/ingest-key.js";
 import type { OrganizationId } from "../domain/organization-id.js";
+import type { FixPullRequest, LandedChangeRecord } from "../domain/production-errors/landed-change.js";
 import {
   admission,
   createIngestKey,
@@ -13,6 +14,8 @@ import {
   type IntakeLimits,
   type NewKeyRow,
 } from "./ingest-keys.js";
+import { recordFixPullRequest, recordLandedChange } from "./landed-changes.js";
+import { findErrorsToMatch, findPendingErrors, matchError } from "./matches.js";
 import {
   ANSWER_TIMEOUT_MS,
   countErrors,
@@ -209,6 +212,44 @@ class OrganizationScope {
   /** One error with its latest commits, `commits` at most. */
   async findError(id: string, commits: number) {
     return findError(this.#drizzle, this.#organizationId, id, commits);
+  }
+
+  /**
+   * Stores a landed change, once for its repository and head, and makes the errors pending again whose answer it can
+   * correct. Registers the organization, which may be new here.
+   */
+  async recordLandedChange(change: LandedChangeRecord) {
+    return recordLandedChange(this.#drizzle, this.#organizationId, change);
+  }
+
+  /** Stores which incidents an open pull request names. Registers the organization, which may be new here. */
+  async recordFixPullRequest(event: FixPullRequest) {
+    return recordFixPullRequest(this.#drizzle, this.#organizationId, event);
+  }
+
+  /** Matches those of the errors that need it. None starts once `signal` has aborted: the rest stay as they are. */
+  async matchErrors(errorIds: readonly string[], signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    await this.#matchEach(await findErrorsToMatch(this.#drizzle, this.#organizationId, errorIds), signal);
+  }
+
+  /** Matches the repository's errors that have no answer, `limit` at most. None starts once `signal` has aborted. */
+  async matchPendingErrors(githubRepoId: number, limit: number, signal: AbortSignal): Promise<void> {
+    await this.#matchEach(await findPendingErrors(this.#drizzle, this.#organizationId, githubRepoId, limit), signal);
+  }
+
+  /**
+   * One at a time. `signal` does not stop a match under way. That takes milliseconds, unless it waits for a lock, and
+   * the driver cancels a statement after 5 s. A match that fails does not hold up the others; the first failure is
+   * thrown at the end.
+   */
+  async #matchEach(errorIds: readonly string[], signal: AbortSignal): Promise<void> {
+    const failures: unknown[] = [];
+    for (const id of errorIds) {
+      if (signal.aborted) break;
+      await matchError(this.#drizzle, this.#organizationId, id).catch((error: unknown) => failures.push(error));
+    }
+    if (failures.length > 0) throw failures[0];
   }
 
   /** The parentheses keep a raw `or` in `where` from widening the organization filter. */

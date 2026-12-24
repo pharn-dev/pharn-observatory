@@ -11,14 +11,16 @@ export interface Issuer {
   readonly jwksUrl: string;
   /** A valid token for `org_test`, except for what the arguments replace. A claim set to undefined is left out. */
   sign(claims?: Record<string, unknown>, header?: Record<string, unknown>): Promise<string>;
+  /** The same for the token of pharn-api's own calls. */
+  signInternal(claims?: Record<string, unknown>, header?: Record<string, unknown>): Promise<string>;
   close(): Promise<void>;
 }
 
 const KEY_ID = "local";
 
 /**
- * Stands in for pharn-api in development and tests: signs tokens as docs/decisions/0004-caller-token.md says, and serves
- * the key set. The key is made here, at each start, and never leaves this process. `issuer` is an http:// URL of this
+ * Stands in for pharn-api in development and tests: signs tokens as docs/decisions/0004-caller-token.md and
+ * 0007-landed-changes.md say, and serves the key set. The key is made here, at each start, and never leaves this process. `issuer` is an http:// URL of this
  * machine: the tokens carry it exactly as it is written, and the server listens on its port. Without it, on a free one.
  */
 export async function startIssuer(issuer?: string): Promise<Issuer> {
@@ -30,7 +32,8 @@ export async function startIssuer(issuer?: string): Promise<Issuer> {
     .get("/token", async (c) => {
       const organization = c.req.query("organization");
       const permissions = c.req.queries("permission") ?? [];
-      return c.text(await sign({ ...(organization !== undefined && { org_id: organization }), permissions }));
+      const claims = organization === undefined ? {} : { org_id: organization };
+      return c.text(await (c.req.query("internal") ? signInternal(claims) : sign({ ...claims, permissions })));
     });
   const listener = getRequestListener(app.fetch);
   const server = createServer((request, response) => void listener(request, response));
@@ -49,10 +52,14 @@ export async function startIssuer(issuer?: string): Promise<Issuer> {
       .sign(privateKey);
   }
 
+  const signInternal: Issuer["signInternal"] = (claims, header) =>
+    sign({ sub: undefined, permissions: undefined, ...claims }, { typ: "internal+jwt", ...header });
+
   return {
     url,
     jwksUrl: new URL("/.well-known/jwks.json", address).href,
     sign,
+    signInternal,
     async close() {
       const closed = once(server, "close");
       server.close();

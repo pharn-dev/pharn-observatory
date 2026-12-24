@@ -52,15 +52,15 @@ export const productionErrors = tenantTable(
     runtimeName: text("runtime_name").notNull(),
     runtimeVersion: text("runtime_version").notNull(),
     ...seen(),
-    // The match with the landed change that added the line. Nothing writes these before CORE-1307: until an error is
-    // matched they are all NULL, which reads as pending. They repeat the change's facts, so an answer outlives it.
+    // The match with the landed change that added the line (src/storage/matches.ts). Until an error is matched they are
+    // all NULL, which reads as pending. They repeat the change's facts, so an answer outlives it.
     matchOutcome: text("match_outcome").$type<MatchOutcome>(),
     /** The commit that the match was computed for. */
     matchCommitSha: text("match_commit_sha"),
     /** The frame that was matched. */
     matchPath: text("match_path"),
     matchLine: integer("match_line"),
-    /** The landed change that decided. */
+    /** The landed change that decided. No foreign key: the purge can delete the change before the error. */
     matchChangeId: uuid("match_change_id"),
     // The rest is for `matched` alone. No pull request number means a direct push.
     matchLandedSha: text("match_landed_sha"),
@@ -81,6 +81,14 @@ export const productionErrors = tenantTable(
     ),
     // The purge finds an organization's old rows by it.
     index("production_errors_last_seen_at_idx").on(table.organizationId, table.lastSeenAt),
+    // A landed change finds by these the answers that it can correct, and then the errors that have none.
+    index("production_errors_match_commit_sha_idx").on(table.organizationId, table.githubRepoId, table.matchCommitSha),
+    index("production_errors_pending_idx")
+      .on(table.organizationId, table.githubRepoId)
+      .where(sql`${table.matchOutcome} is null`),
+    index("production_errors_match_change_id_idx")
+      .on(table.organizationId, table.matchChangeId)
+      .where(sql`${table.matchChangeId} is not null`),
     check("production_errors_environment_check", oneOf(table.environment, KEY_ENVIRONMENTS)),
     check("production_errors_origin_check", oneOf(table.origin, ERROR_ORIGINS)),
     check("production_errors_signature_check", sql`${table.signature} ~ '^v1:[0-9a-f]{64}$'`),

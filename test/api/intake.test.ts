@@ -272,6 +272,21 @@ describe.skipIf(NO_DATABASE)("the intake", () => {
     expect(lastLine(api)).toMatchObject({ level: "error", code: "57014" }); // Its statement timeout.
   });
 
+  it("answers before the errors are matched", async () => {
+    const { client } = api.testDatabase;
+    const outcomes = async () => (await client`select match_outcome from production_errors`).map((row) => ({ ...row }));
+    const headers = { Authorization: `Bearer ${key}` };
+    await client.begin(async (transaction) => {
+      // What a match waits for, and a report does not.
+      await transaction`select from organizations for no key update`;
+      const response = await api.app.request(PATH, { method: "POST", headers, body: JSON.stringify(payload()) });
+      expect(await answer(response)).toEqual([200, { errors: 1, commits: 1 }]);
+      expect([...(await transaction`select match_outcome from production_errors`)]).toEqual([{ match_outcome: null }]);
+    });
+    await api.request("/health"); // Waits for the match.
+    expect(await outcomes()).toEqual([{ match_outcome: "commit_unknown" }]);
+  });
+
   it("repeats the key in no log line", async () => {
     await send(api, key, payload());
     await send(api, key, `{"key":"${key}"}`);

@@ -14,7 +14,8 @@ const MAY_IMPORT = {
 };
 
 /** For the two rules that keep a route from making an organization id of its own. */
-const TAKE_THE_CALLER = "Only caller-token.ts makes a caller. Take it from c.var.caller (AGENTS.md, Server).";
+const TAKE_THE_CALLER =
+  "Only caller-token.ts makes a caller. Take it from c.var.caller or c.var.internal (AGENTS.md, Server).";
 
 /** Where src may use a package. A package that is not listed here has no rule. */
 const PACKAGE_RULES = [
@@ -143,7 +144,7 @@ export default defineConfig([
         {
           selector:
             ":matches(TSAsExpression, TSTypeAssertion, TSTypePredicate, CallExpression) > " +
-            ":matches(.typeAnnotation, .typeArguments) Identifier[name=/^(?:Caller|OrganizationId)$/]",
+            ":matches(.typeAnnotation, .typeArguments) Identifier[name=/^(?:(?:Internal)?Caller|OrganizationId)$/]",
           message: TAKE_THE_CALLER,
         },
       ],

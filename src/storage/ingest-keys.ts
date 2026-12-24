@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { IngestKeyHash, KeyEnvironment, NewIngestKey } from "../domain/ingest-key.js";
 import type { OrganizationId } from "../domain/organization-id.js";
 import type { Client, Handle } from "./database.js";
+import { lockOrganization } from "./lock-organization.js";
 import { ingestKeys } from "./schema/ingest-keys.js";
 import { organizations } from "./schema/organizations.js";
 
@@ -127,11 +128,7 @@ export async function createIngestKey(
   return handle.transaction(async (transaction) => {
     await transaction.insert(organizations).values({ id: organizationId }).onConflictDoNothing();
     // The lock on the organization's row makes two creations at once count one after the other.
-    await transaction
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId))
-      .for("no key update");
+    await lockOrganization(transaction, organizationId);
     const live = await transaction.$count(
       ingestKeys,
       and(eq(ingestKeys.organizationId, organizationId), isNull(ingestKeys.revokedAt)),

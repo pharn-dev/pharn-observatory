@@ -40,7 +40,7 @@ export interface ErrorReport {
 }
 
 export interface RecordedErrors {
-  /** The errors that the report touched: those to match once CORE-1307 has landed changes. */
+  /** The errors that the report touched: those to match. */
   readonly errorIds: readonly string[];
   /** How many pairs of an error and a commit it touched. */
   readonly commits: number;

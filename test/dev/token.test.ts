@@ -4,7 +4,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import { expect, it } from "vitest";
 import { startIssuer } from "../../dev/issuer.js";
-import { createCallerVerifier } from "../../src/api/caller-token.js";
+import { createTokenVerifiers } from "../../src/api/caller-token.js";
 import { UNREACHABLE_URL } from "../support/silent-postgres.js";
 
 /** `pnpm dev:token` with these arguments, against the issuer at `issuerUrl`. */
@@ -20,7 +20,7 @@ async function run(issuerUrl: string, ...args: string[]) {
 
 it("pnpm dev:token prints a token that the service accepts", { timeout: 20_000 }, async () => {
   const issuer = await startIssuer();
-  const verify = createCallerVerifier(issuer.url, issuer.jwksUrl);
+  const { verifyCaller: verify, verifyInternal } = createTokenVerifiers(issuer.url, issuer.jwksUrl);
   try {
     const seeded = await run(issuer.url);
     expect(seeded).toMatchObject({ err: "", exitCode: 0 });
@@ -29,6 +29,9 @@ it("pnpm dev:token prints a token that the service accepts", { timeout: 20_000 }
     const chosen = await run(issuer.url, "org_a", "errors:read", "errors:write");
     const permissions = new Set(["errors:read", "errors:write"]);
     expect(await verify(chosen.out.trim())).toEqual({ organizationId: "org_a", permissions });
+
+    const internal = await run(issuer.url, "--internal", "org_a");
+    expect(await verifyInternal(internal.out.trim())).toEqual({ organizationId: "org_a" });
   } finally {
     await issuer.close();
   }
@@ -70,7 +73,9 @@ it.each(["http://127.0.0.1:PORT", "http://localhost:PORT", "http://localhost:POR
     try {
       const { out, err } = await run(issuerUrl);
       expect(err).toBe("");
-      expect(await createCallerVerifier(issuerUrl, jwksUrl)(out.trim())).toMatchObject({ organizationId: "org_test" });
+      expect(await createTokenVerifiers(issuerUrl, jwksUrl).verifyCaller(out.trim())).toMatchObject({
+        organizationId: "org_test",
+      });
     } finally {
       child.kill();
       await exit;

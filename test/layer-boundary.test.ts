@@ -108,6 +108,7 @@ describe("the module boundary", { timeout: 30_000 }, () => {
     ["src/api/probe.ts", 'export const x = "x" as Caller["organizationId"];', 1],
     ["src/api/probe.ts", 'export const x = <Caller["organizationId"]>"x";', 1],
     ["src/api/probe.ts", "export const x = {} as unknown as Caller;", 1],
+    ["src/api/probe.ts", "export const x = {} as InternalCaller;", 1],
     ["src/api/probe.ts", 'export const f = (x: string): x is Caller["organizationId"] => x !== "";', 1],
     ["src/api/probe.ts", "export const f = (c: Context) => c.req.json<{ ids: OrganizationId[] }>();", 1],
     ["src/api/probe.ts", 'export const f = (id: Caller["organizationId"]) => id;', 0],
