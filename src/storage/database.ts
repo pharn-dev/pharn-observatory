@@ -14,6 +14,7 @@ import {
   type NewKeyRow,
 } from "./ingest-keys.js";
 import {
+  ANSWER_TIMEOUT_MS,
   countErrors,
   findError,
   listErrorRepositories,
@@ -179,9 +180,16 @@ class OrganizationScope {
     return revokeIngestKey(this.#drizzle, this.#organizationId, id);
   }
 
-  /** Adds a report to the stored errors. Rejects after `timeoutMs` at the latest, and commits nothing from then on. */
+  /**
+   * Adds a report to the stored errors. Its commit must begin within `timeoutMs`. Rejects ANSWER_TIMEOUT_MS after that
+   * at the latest. A rejected report is stored only when the connection broke during the commit, or when the commit and
+   * the network took longer than ANSWER_TIMEOUT_MS.
+   */
   async recordErrors(report: ErrorReport, timeoutMs = WRITE_TIMEOUT_MS) {
-    return within(timeoutMs, (signal) => recordErrors(this.#drizzle, this.#organizationId, report, timeoutMs, signal));
+    const signal = AbortSignal.timeout(timeoutMs);
+    return within(timeoutMs + ANSWER_TIMEOUT_MS, () =>
+      recordErrors(this.#drizzle, this.#organizationId, report, timeoutMs, signal),
+    );
   }
 
   async listErrors(filters: ErrorFilters, page: ErrorPage) {

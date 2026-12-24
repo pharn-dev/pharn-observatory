@@ -129,6 +129,27 @@ describe.skipIf(NO_DATABASE)("stored production errors", () => {
     expect(await client`select from production_errors`).toHaveLength(0);
   });
 
+  it("are reported as stored when the commit began in time and ended after it", async () => {
+    const { client } = testDatabase;
+    // Runs at the commit. Like a commit that has begun, it is no longer held to the transaction's time.
+    await client.unsafe(`
+      create function slow_commit() returns trigger language plpgsql as $$
+      begin
+        perform set_config('transaction_timeout', '0', true);
+        perform pg_sleep(1.1);
+        return null;
+      end $$;
+      create constraint trigger slow_commit after insert on production_errors deferrable initially deferred
+        for each row execute function slow_commit()`);
+    try {
+      const report = { ...SOURCE, groups: aggregateGroups([group()]) };
+      expect(await database.forOrganization(ORG_A).recordErrors(report, 1000)).toMatchObject({ commits: 1 });
+    } finally {
+      await client`drop function slow_commit cascade`;
+    }
+    expect(await stored()).toHaveLength(1);
+  });
+
   it.each([
     "signature = 'v1:abc'",
     "environment = 'dev'",

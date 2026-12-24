@@ -14,7 +14,7 @@
 1. `POST /api/v1/errors` keeps pharn-app's path, body, statuses and `{ "code": ... }` bodies, so that a released Phargus works without an update. pharn-api keeps the public address and forwards the call. Every other route answers `{ "error": ... }`.
 2. The body is checked with Phargus's own schema file, byte for byte (`src/api/production-errors.v1.json`). A body with a field outside it is refused with 422: nothing is stripped and nothing of it is stored. Request counts (`traffic`) are checked and not stored.
 3. The organization, the repository and the environment come from the key. The body has no field for them.
-4. Phargus gives up after 10 seconds and sends again, so a later success would count twice. The check of the key and the limits therefore takes at most 2 seconds. The write takes at most 5, the wait for a database connection included, and 3 a statement. Then the call gets 503, and nothing is committed any more.
+4. Phargus gives up after 10 seconds and sends again, so a later success would count twice. The check of the key and the limits therefore takes at most 2 seconds. The write takes at most 5. Its commit must begin within about 4, the wait for a database connection included, and a statement may take 3. The last second is for the answer. Then the call gets 503.
 5. The time in which the body arrives has no limit here. A caller that gives up while it sends closes the connection, so its body never ends and nothing is written.
 
 | Status | `code`                                   | When                                                         |
@@ -44,7 +44,7 @@
 
 1. `organizations.plan_id` holds the plan, `free` by default. An error is kept for 30 days after it was last seen on Free and Starter, 90 on Team, 180 on Growth and 365 on Scale. An error that is still seen loses only the commits it was not seen on for that long.
 2. pg_cron calls the procedure `purge_expired_errors` every hour, at 20 minutes past. The days are in its migration and nowhere else.
-3. A run stops by itself after a minute, and the next one goes on. It deletes one batch of each organization that has something to delete, in a random order, and starts again until nothing is left. So an error is normally gone within about an hour after it expires, and a large organization holds up no other.
+3. A run has a budget of one minute and looks at the clock only after each batch. A statement that is slow or waits for a lock can take it further, and so can the deletion of old counters before the first batch. The next run goes on. A run deletes one batch of each organization that has something to delete, in a random order, and starts again until nothing is left. So an error is normally gone within about an hour after it expires, and a large organization holds up no other.
 
 ## Decision: the API for pharn-api
 
@@ -78,7 +78,7 @@ The pure match, the rule for when to compute it again, its columns and its place
 - **ajv for the body:** a second description of the schema could accept or refuse something else than Phargus's own.
 - **GitHub's repository id, without a table:** keys and landed changes both carry it, and pharn-api knows the repositories. `projects` has no link to one yet.
 - **pg_cron for the purge:** it runs once however many instances there are, and no row leaves the database.
-- **A purge every hour with a time limit, not one long run a day:** Supabase cancels a statement of `postgres` after 2 minutes, and a procedure is one statement however often it commits. A cancelled daily run would leave out the same organizations every day.
+- **A purge every hour with a time budget, not one long run a day:** Supabase cancels a statement of `postgres` after 2 minutes, and a procedure is one statement however often it commits. A cancelled daily run would leave out the same organizations every day.
 - **An index on the organization and `last_seen_at`:** the time is checked only between batches, so a batch must be short whatever an organization has stored.
 
 ## Consequences
@@ -87,7 +87,7 @@ The pure match, the rule for when to compute it again, its columns and its place
 - Erasure, and the end of all keys of a repository that leaves an organization, need the calls from pharn-api that CORE-1307 opens. Until then pharn-api can list the keys and revoke each.
 - A call with an unknown key costs one indexed lookup and counts for no limit. The limit for each client address stays in pharn-api, in front of this service.
 - A purge that fails shows only in `cron.job_run_details`. One that stops because its time is up counts there as succeeded.
-- The purge has 24 minutes a day. When more expires than it can delete in that time, such as after a large organization moves to a smaller plan, the rest stays longer than the plan says.
+- The purge has a budget of about 24 minutes a day, checked only between batches. When more expires than it can delete in that time, such as after a large organization moves to a smaller plan, the rest stays longer than the plan says.
 - Every report moves `last_seen_at`, which is now indexed, so each write of the intake also writes to every index of the row.
-- A report can still count twice when it is committed but Phargus does not get the answer in time: the connection broke in that moment, or the body alone took more than about 3 seconds. Only an id for each report would prevent that, and the body has no field for one.
+- A report can still count twice when it is committed but Phargus does not get the answer in time: the connection broke in that moment, the commit and the network took more than about a second, or the body alone took more than about 3 seconds. Only an id for each report would prevent that, and the body has no field for one.
 - The schema limits every text to the pattern of a name or a path. A secret that an application puts in the name of a class or a function would still pass.

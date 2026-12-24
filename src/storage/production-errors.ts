@@ -21,10 +21,13 @@ import type { Handle } from "./database.js";
 import { productionErrorCommits, productionErrors } from "./schema/production-errors.js";
 
 /**
- * For a whole write, the wait for a connection included. Phargus gives up after 10 s and sends again, so a write that
- * ended after that would be counted twice. The check of the key, which comes first, takes 2 s at most.
+ * For a write until its commit, the wait for a connection included. Phargus gives up after 10 s and sends again, so a
+ * write that ended after that would be counted twice. The check of the key, which comes first, takes 2 s at most.
  */
-export const WRITE_TIMEOUT_MS = 5000;
+export const WRITE_TIMEOUT_MS = 4000;
+
+/** How much longer the caller waits, so that it hears of a commit that began just in time. */
+export const ANSWER_TIMEOUT_MS = 1000;
 
 /** For each statement of a write. One that waits for a lock then fails alone, and its connection stays open. */
 const STATEMENT_TIMEOUT_MS = 3000;
@@ -59,8 +62,7 @@ end`;
 
 /**
  * Adds a report to the stored errors, in one transaction. Sent again, it adds its counts and no row. `signal` aborts
- * `timeoutMs` after the call, and from then on nothing is committed. Only a commit that the server has already begun
- * can still end later.
+ * `timeoutMs` after the call, and from then on no commit is sent. One sent just before can still succeed.
  */
 export async function recordErrors(
   handle: Handle,
@@ -74,7 +76,7 @@ export async function recordErrors(
   return handle.transaction(async (transaction) => {
     // The wait for the connection may have taken all the time.
     signal.throwIfAborted();
-    // The server ends the transaction at the deadline as well, so a commit that the network held up comes too late.
+    // The server ends the transaction at the deadline as well, later only by the time this takes to get there.
     const left = Math.max(1, Math.ceil(deadline - performance.now())); // 0 would be no limit.
     await transaction.execute(sql`select set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true),
       set_config('transaction_timeout', ${String(left)}, true)`);
