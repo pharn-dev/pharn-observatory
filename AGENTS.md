@@ -30,7 +30,7 @@ Before you open a pull request, run build, lint, format:check, typecheck and tes
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, as two jobs:
+`.github/workflows/ci.yml` runs these two jobs on every pull request and on every push to `main`:
 
 - **Check and build:** `format:check`, `lint`, `typecheck` and `build`
 - **Test and Pharn Guard:** `pnpm dev` until `/health/ready` answers 200, at most 60 seconds, then `db:status`, `test:coverage` and Pharn Guard
@@ -48,7 +48,7 @@ npx pharn-guard@<version> check --base origin/main --test-integrity block
 
 `<version>` is the one beside the `pharn-dev/pharn-guard` pin in `ci.yml`.
 
-The job names are required checks: rename one only together with `.github/rulesets/main.json`.
+The names of these two jobs are required checks: rename one only together with `.github/rulesets/main.json`.
 
 A third job, **Migrate the hosted development database**, runs only on `main`, after the other two. It is not a required check.
 

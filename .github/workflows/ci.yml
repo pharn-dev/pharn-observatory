@@ -92,10 +92,11 @@ jobs:
   migrate-dev:
     name: Migrate the hosted development database
     needs: [check, test]
-    if: github.event_name == 'push'
+    # The branch as well, although `on.push` names only main: a branch added there must not get the secrets.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: dev # holds the secrets, and lets only main use them
+    environment: dev # holds the secrets; README.md has the owner step that lets only main use them
     # One migration at a time, never cancelled midway. By default a newer run would replace a waiting one: max keeps it.
     concurrency:
       group: migrate-dev

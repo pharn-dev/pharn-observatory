@@ -58,3 +58,25 @@ export async function tablesWithoutOrganization(client: postgres.Sql): Promise<s
     order by 1`;
   return rows.map((row) => row.name);
 }
+
+/** Every privilege that Postgres 17 has on a table. */
+const PRIVILEGES = ["select", "insert", "update", "delete", "truncate", "references", "trigger", "maintain"];
+
+/**
+ * What `roles` may do with each table and view outside Postgres and its extensions, as `schema.table`. A grant counts
+ * even when the role may not use the schema. In the schemas of the service, an extension's own tables count as well.
+ */
+export async function tableGrants(client: postgres.Sql, roles: string[]) {
+  return client<{ role: string; name: string; privilege: string }[]>`
+    select r.role, format('%I.%I', n.nspname, c.relname) as name, p.privilege
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    cross join unnest(${roles}::text[]) as r(role)
+    cross join unnest(${PRIVILEGES}::text[]) as p(privilege)
+    where c.relkind in ('r', 'p', 'v', 'm', 'f') -- a view reads its tables past row level security
+      and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname !~ '^pg_toast'
+      and (n.nspname in ('public', 'drizzle') or not exists (
+        select from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))
+      and has_table_privilege(r.role, c.oid, p.privilege)
+    order by 1, 2, 3`;
+}
