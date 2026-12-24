@@ -1,18 +1,16 @@
-/** Every field a log line may hold besides its time, level and event. None may carry what NEVER_STORED lists. */
-const FIELDS = ["requestId", "method", "route", "status", "durationMs", "port", "error", "code"] as const;
+import { redact, type LogEvent, type LogFields } from "./redact.js";
 
-export type LogFields = { readonly [name in (typeof FIELDS)[number]]?: string | number | undefined };
+export type { LogFields };
 
 export interface Logger {
-  info(event: string, fields?: LogFields): void;
-  error(event: string, fields?: LogFields): void;
+  info(event: LogEvent, fields?: LogFields): void;
+  error(event: LogEvent, fields?: LogFields): void;
 }
 
-/** Writes each event as one line of JSON. A field that is not in FIELDS is left out, whatever the caller passes. */
+/** Writes each event as one line of JSON, redacted first: `write` never gets more than `redact` lets through. */
 export function createLogger(write: (line: string) => void): Logger {
-  const log = (level: string, event: string, fields?: LogFields) => {
-    const entry = { ...fields, time: new Date().toISOString(), level, event };
-    write(JSON.stringify(entry, ["time", "level", "event", ...FIELDS]));
+  const log = (level: string, event: LogEvent, fields?: LogFields) => {
+    write(JSON.stringify({ time: new Date().toISOString(), level, ...redact(event, fields) }));
   };
   return {
     info: (event, fields) => {

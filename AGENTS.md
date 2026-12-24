@@ -25,6 +25,7 @@ Without a global pnpm, write `corepack pnpm` in place of `pnpm`.
 | `pnpm db:seed`                       | Add the test organization and project; a second run adds nothing      |
 | `pnpm db:status`                     | List each migration and its state; fail unless all are applied        |
 | `pnpm dev:token`                     | Print a token of the issuer that `pnpm dev` started                   |
+| `pnpm log:check`                     | Send one line to the hosted log service; needs `LOG_TOKEN`            |
 | `node scripts/check-action-pins.mjs` | Fail on a GitHub Action that is not pinned to a commit SHA            |
 
 Before you open a pull request, run build, lint, format:check, typecheck and test.
@@ -49,9 +50,11 @@ npx pharn-guard@<version> check --base origin/main --test-integrity block
 
 `<version>` is the one beside the `pharn-dev/pharn-guard` pin in `ci.yml`.
 
-The names of these two jobs are required checks: rename one only together with `.github/rulesets/main.json`.
+The names of the first two jobs of `ci.yml` are required checks: rename one only together with `.github/rulesets/main.json`.
 
 A third job, **Migrate the hosted development database**, runs only on `main`, after the other two. It is not a required check.
+
+`.github/workflows/hosted-logs.yml` sends one log line to the hosted service on every push to `main`. It gets a secret, so it never runs on a pull request.
 
 ## Module boundary
 
@@ -79,8 +82,9 @@ A third job, **Migrate the hosted development database**, runs only on `main`, a
 - **Organization:** a handler takes it from `c.var.caller.organizationId` and nowhere else. In `src/api` outside `caller-token.ts`, lint refuses every import of `src/domain/organization-id.ts` (a parameter has the type `Caller["organizationId"]`) and every assertion or type argument that names `Caller`. It goes by names, so `as never`, an alias of the type or a helper in another layer gets past it: write none. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
 - **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
-- **Crashes:** `runServer` logs an error outside a request as one `crashed` line on stderr and exits with 1. Add no other `uncaughtException` handler.
+- **Crashes:** `src/crash.ts` logs an error that nothing caught as one `crashed` line on stderr, sends it to the hosted service and exits with 1. Add no other `uncaughtException` handler.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
+- **Redaction:** `src/domain/redact.ts` decides what a line may hold, on stdout and in the hosted service. A new event or field goes there, a field with a check of its value. Nothing is logged outside the `Logger`: no `console`, no other use of `src/log-transport.ts`, and no write to stdout or stderr, except the settings to fix when the server cannot start.
 - **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) call the API inside the test process, without a port or a server; the second also makes a new, migrated database. Both accept the tokens of the `startIssuer()` (`dev/issuer.ts`) they are given. `test/main.test.ts` covers the real process.
 
 ```ts

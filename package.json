@@ -29,7 +29,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env dist/storage/bin/migrations.js apply",
     "db:status": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env dist/storage/bin/migrations.js status",
-    "db:seed": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env dist/storage/bin/seed.js"
+    "db:seed": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env dist/storage/bin/seed.js",
+    "log:check": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env scripts/send-log-line.mjs"
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",

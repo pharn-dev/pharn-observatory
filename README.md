@@ -51,6 +51,43 @@ The server checks them when it starts. It stops with exit code 1 and names each 
 | `NODE_ENV`        | no       | `production` (the default) or `development`, which allows local `http://` URLs in the two below |
 | `CALLER_ISSUER`   | yes      | Who signs the caller tokens, as an `https://` URL equal to their `iss`                          |
 | `CALLER_JWKS_URL` | yes      | The `https://` URL of the issuer's public keys                                                  |
+| `LOG_TOKEN`       | no       | The token of the hosted log service. Without it no log line is sent                             |
+| `LOG_SERVICE`     | no       | `axiom` (the default) or `better-stack`                                                         |
+| `LOG_DATASET`     | no       | The Axiom dataset; `pharn-observatory` by default                                               |
+| `LOG_ENDPOINT`    | no       | The host that takes the lines. Axiom's EU host by default; required for Better Stack            |
+| `LOG_REGION`      | no       | `eu` states that `LOG_ENDPOINT` stores its data in the EU                                       |
+
+## Hosted logs
+
+The service writes its log to stdout. With a `LOG_TOKEN` it also sends each line to a hosted service in the EU: **Axiom**, in its edge deployment **EU Central 1 (AWS)**. Both get the same line, after everything on the [never-stored list](AGENTS.md#never-stored) is removed. When the hosted service is down, lines are lost and counted on stdout (`hosted logs failed`); requests do not wait. [Decision 0005](docs/decisions/0005-hosted-logs.md) has the reasons.
+
+The setting that decides the region is **Settings > General > Edge deployment** of the Axiom organization. It is fixed when the organization is created. With a token, the service does not start with any other host of Axiom, whatever `LOG_REGION` says. For a host that is not one of Axiom, `LOG_REGION=eu` states that it is in the EU. That is a statement: the service cannot check it.
+
+### Set it up
+
+Only the owner can do these steps. Until then nothing is sent.
+
+1. Create an Axiom organization with EU Central 1 as its default edge deployment, and confirm it in Settings > General > Edge deployment. On 2026-12-23 Axiom's [limits page](https://axiom.co/docs/reference/limits) listed only the US for the free Personal plan. If EU Central 1 needs a paid plan, use Better Stack (step 3) and note that here.
+2. **Axiom:** create the dataset `pharn-observatory` with the shortest retention that the plan allows, at most 30 days. Then create an API token (Settings > API tokens) with Basic permissions, which can only ingest, for that dataset alone.
+3. **Better Stack instead:** create a log source with the data region Europe, which cannot be changed later, and the shortest retention. Its page has the source token and the ingesting host.
+4. In this repository, open Settings > Environments > `dev`, and create it if it is missing. Allow only the branch `main`. Add the secret `LOG_TOKEN`. For Better Stack also add the secret `LOG_ENDPOINT` (`https://` and the ingesting host) and the variables `LOG_SERVICE` = `better-stack` and `LOG_REGION` = `eu`.
+5. Give the dev environment of the service the same variables, once it is deployed.
+
+### Check that a line arrives
+
+Each push to `main` sends one line, `log check` (the workflow `hosted-logs`; run it again from the Actions tab). Its step prints the line. Search the hosted service for its `requestId`: it must be there within 1 minute. From your machine, with the settings in `.env`:
+
+```bash
+pnpm log:check
+```
+
+### Volume
+
+**Not measured yet:** the hosted service does not exist. Once the dev environment has sent logs for a week, read the ingested volume of the last 7 days from the usage page of the service, and write it here with the date. A month is about 4.3 times that. It must stay inside the free plan: on 2026-12-20 that was 500 GB loaded a month and 25 GB stored for Axiom, and 3 GB kept for 3 days for Better Stack.
+
+| Week           | Lines | Volume | Per month |
+| -------------- | ----- | ------ | --------- |
+| to be measured |       |        |           |
 
 ## Database
 
