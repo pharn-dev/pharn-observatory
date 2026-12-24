@@ -1,5 +1,5 @@
 {
-  "id": "5d4c9837-a175-4454-93de-29b2b1a5a013",
+  "id": "9dfda5cd-c845-48ec-9d61-ef3480a85e00",
   "prevId": "bc544d6c-8569-404c-a935-0119dc4724ed",
   "version": "7",
   "dialect": "postgresql",
@@ -307,6 +307,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "production_error_commits_last_seen_at_idx": {
+          "name": "production_error_commits_last_seen_at_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_seen_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -568,6 +589,27 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "production_errors_last_seen_at_idx": {
+          "name": "production_errors_last_seen_at_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_seen_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

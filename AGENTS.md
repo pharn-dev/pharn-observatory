@@ -103,7 +103,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - Define a table that holds an organization's rows with `tenantTable` (`src/storage/schema/tenant-table.ts`). It adds the non-null, indexed `organization_id` and row level security. Export the table from `src/storage/schema/index.ts`.
 - `test/storage/table-conventions.test.ts` fails on any other table that is not in its allow-list.
 - Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter. Its SQL can be in a file of its own beside `database.ts`, which then calls it with the organization id.
-- Two things run without an organization, and nothing else may: `Database.admitIngestKey`, which finds the organization of an ingest key, and the daily job `purge_expired_errors` in the database.
+- Two things run without an organization, and nothing else may: `Database.admitIngestKey`, which finds the organization of an ingest key, and the hourly job `purge_expired_errors` in the database.
 - Do not log a Drizzle error as it is: its message holds the query's parameters. Nor a connection error: it names the host. `failureReason` in `src/storage/migrations.ts` returns what may be printed.
 
 **Migrations**

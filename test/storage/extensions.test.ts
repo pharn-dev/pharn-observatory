@@ -38,10 +38,10 @@ describe.skipIf(NO_DATABASE)("extensions", () => {
     await expect(client`select cron.unschedule(${job}::text) as done`).resolves.toEqual([{ done: true }]);
   });
 
-  it("run the purge of expired errors every day", async () => {
+  it("run the purge of expired errors every hour", async () => {
     const jobs = await client`select schedule, command, active from cron.job where jobname = 'purge-expired-errors'`;
     expect([...jobs]).toEqual([
-      { schedule: "20 4 * * *", command: "CALL public.purge_expired_errors()", active: true },
+      { schedule: "20 * * * *", command: "CALL public.purge_expired_errors()", active: true },
     ]);
   });
 

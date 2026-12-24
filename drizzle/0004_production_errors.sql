@@ -87,6 +87,8 @@ CREATE INDEX "ingest_keys_organization_id_idx" ON "ingest_keys" USING btree ("or
 CREATE UNIQUE INDEX "ingest_keys_key_hash_unique" ON "ingest_keys" USING btree ("key_hash");--> statement-breakpoint
 CREATE INDEX "intake_counters_organization_id_idx" ON "intake_counters" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX "production_error_commits_organization_id_idx" ON "production_error_commits" USING btree ("organization_id");--> statement-breakpoint
+CREATE INDEX "production_error_commits_last_seen_at_idx" ON "production_error_commits" USING btree ("organization_id","last_seen_at");--> statement-breakpoint
 CREATE INDEX "production_errors_organization_id_idx" ON "production_errors" USING btree ("organization_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "production_errors_identity_unique" ON "production_errors" USING btree ("organization_id","github_repo_id","environment","signature");--> statement-breakpoint
+CREATE INDEX "production_errors_last_seen_at_idx" ON "production_errors" USING btree ("organization_id","last_seen_at");--> statement-breakpoint
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_plan_id_check" CHECK ("organizations"."plan_id" in ('free', 'starter', 'team', 'growth', 'scale'));
