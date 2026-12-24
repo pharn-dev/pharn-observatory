@@ -9,22 +9,30 @@ export const UNREACHABLE_URL = "postgresql://someone:hunter2@127.0.0.1:1/postgre
 
 export interface SilentPostgres {
   readonly url: string;
+  /** Resolves when the first client connects. */
+  readonly connected: Promise<void>;
   close(): Promise<void>;
 }
 
-/** A server that takes a connection and never answers a query; with `login`, it answers the login first. */
-export async function silentPostgres({ login = false } = {}): Promise<SilentPostgres> {
+/**
+ * A server that takes a connection and never answers a query; with `login`, it answers the login first. Port 0 is any
+ * free port.
+ */
+export async function silentPostgres({ login = false, port = 0 } = {}): Promise<SilentPostgres> {
   const sockets = new Set<Socket>();
+  const connected = Promise.withResolvers<void>();
   const server = createServer((socket) => {
     sockets.add(socket);
+    connected.resolve();
     socket.on("error", () => undefined);
     if (login) socket.once("data", () => socket.write(LOGGED_IN));
     else socket.resume();
   });
-  server.listen(0, "127.0.0.1");
+  server.listen(port, "127.0.0.1");
   await once(server, "listening");
   return {
     url: `postgresql://someone:hunter2@127.0.0.1:${String((server.address() as AddressInfo).port)}/postgres`,
+    connected: connected.promise,
     async close() {
       for (const socket of sockets) socket.destroy();
       server.close();

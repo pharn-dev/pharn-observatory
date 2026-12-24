@@ -1,3 +1,5 @@
+import type { Writable } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 import { createApp } from "./api/app.js";
 import { startHttpServer } from "./api/http-server.js";
 import { readConfig } from "./config.js";
@@ -13,10 +15,19 @@ export interface Host {
   readonly stdout: { write(text: string): unknown };
   readonly stderr: { write(text: string): unknown };
   on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  on(event: "uncaughtException", listener: (error: unknown) => void): unknown;
+  exit(code: number): unknown;
 }
 
 /** Runs the service until SIGINT or SIGTERM and returns its exit code: 0 only after a clean stop. */
 export async function runServer(host: Host): Promise<number> {
+  // An error that no request caught, unhandled rejections included. Node would print its message, stack and paths.
+  // On stderr, because a broken stdout is such an error; exit() comes at once, so a broken stderr cannot be the next.
+  host.on("uncaughtException", (error) => {
+    createLogger((line) => host.stderr.write(`${line}\n`)).error("crashed", describeError(error));
+    host.exit(1);
+  });
+
   const settings = readConfig(host.env);
   if ("problems" in settings) {
     host.stderr.write(`${settings.problems.join("\n")}\nFor local use, copy .env.example to .env.\n`);
@@ -47,4 +58,14 @@ export async function runServer(host: Host): Promise<number> {
   } finally {
     await database?.close();
   }
+}
+
+/** Resolves when `stream` has passed on everything written to it, or after `timeoutMs`: its reader may have stalled. */
+export async function flush(stream: Writable, timeoutMs: number): Promise<void> {
+  const written = new Promise<void>((resolve) => {
+    stream.write("", () => {
+      resolve();
+    });
+  });
+  await Promise.race([written, setTimeout(timeoutMs)]);
 }

@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
+import { Writable } from "node:stream";
 import { Hono } from "hono";
 import { expect, it, vi } from "vitest";
 import { startHttpServer } from "../src/api/http-server.js";
-import { runServer } from "../src/server.js";
+import { flush, runServer } from "../src/server.js";
 import { silentPostgres, UNREACHABLE_URL } from "./support/silent-postgres.js";
 
 class FakeHost extends EventEmitter {
@@ -11,6 +12,7 @@ class FakeHost extends EventEmitter {
   err = "";
   readonly stdout = { write: (text: string) => (this.out += text) };
   readonly stderr = { write: (text: string) => (this.err += text) };
+  readonly exit = vi.fn<(code: number) => void>();
 
   constructor(env: NodeJS.ProcessEnv) {
     super();
@@ -50,6 +52,8 @@ it("answers an open request after a stop signal, then stops cleanly", { timeout:
 
   // The database never answers, so this request is open for the whole 2 seconds.
   const ready = fetch(`${url}/ready`);
+  // Or the stop signal could come before the server has accepted this request.
+  await postgres.connected;
   await fetch(url);
   host.emit("SIGTERM");
   host.emit("SIGTERM");
@@ -59,4 +63,41 @@ it("answers an open request after a stop signal, then stops cleanly", { timeout:
   await postgres.close();
   expect(await exitCode).toBe(0);
   expect(host.events().map(({ event }) => event)).toEqual(["listening", "request", "stopping", "request", "stopped"]);
+});
+
+it("logs an error outside a request as one line without its message or stack, and exits with 1", async () => {
+  const host = new FakeHost({});
+  await runServer(host); // Stops at the missing setting. The handler is there before that.
+  host.err = "";
+  host.emit("uncaughtException", Object.assign(new TypeError("secret"), { code: "EPIPE" }));
+  expect(JSON.parse(host.err) as unknown).toEqual({
+    time: expect.any(String) as string,
+    level: "error",
+    event: "crashed",
+    error: "TypeError",
+    code: "EPIPE",
+  });
+  expect(host.exit).toHaveBeenCalledExactlyOnceWith(1);
+});
+
+it("waits for a slow reader of the logs, but not for one that has stalled", async () => {
+  const taken: string[] = [];
+  const slow = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      setTimeout(() => {
+        taken.push(chunk.toString());
+        done();
+      }, 20);
+    },
+  });
+  slow.write("request\n");
+  slow.write("stopped\n");
+  await flush(slow, 5000);
+  expect(taken.join("")).toBe("request\nstopped\n");
+
+  const stalled = new Writable({ write: () => undefined });
+  stalled.write("request\n");
+  const start = performance.now();
+  await flush(stalled, 50);
+  expect(performance.now() - start).toBeLessThan(1000);
 });

@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { toOrganizationId } from "../domain/organization-id.js";
 import { runOnDatabase, type Print } from "./command.js";
 import { Database } from "./database.js";
@@ -14,8 +13,7 @@ export async function runSeedCommand(url: string | undefined, print: Print, env?
     try {
       const organization = database.forOrganization(toOrganizationId(ORGANIZATION));
       await organization.register();
-      const existing = await organization.select(projects, eq(projects.id, PROJECT));
-      if (existing.length === 0) await organization.insert(projects, [{ id: PROJECT }]);
+      await organization.insertMissing(projects, { id: PROJECT });
     } finally {
       await database.close();
     }

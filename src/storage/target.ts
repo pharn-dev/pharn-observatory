@@ -16,18 +16,24 @@ function projectRef({ hosts, user, options }: ConnectionTarget): string | undefi
  * Why a `pnpm db:*` command must leave the database at `url` alone, or undefined when it may run. A hosted project
  * needs DEV_PROJECT_REF to name it and PHARN_APP_PROJECT_REFS not to. The answer holds no ref and no part of the URL.
  */
-export function refuseTarget(url: string, env: NodeJS.ProcessEnv): string | undefined {
+export function refuseTarget(url: string, env: NodeJS.ProcessEnv = {}): string | undefined {
   const target = connectionTarget(url);
   if (target.hosts.every((host) => THIS_MACHINE.includes(host))) return undefined;
 
   const ref = projectRef(target);
-  if (ref === undefined) return "DATABASE_URL leads to neither this machine nor one Supabase project.";
+  if (ref === undefined) {
+    return (
+      "DATABASE_URL leads to a database that is not on this machine, nor to one Supabase project, so this command does " +
+      "not touch it. A DATABASE_URL exported in the shell wins over .env."
+    );
+  }
 
   const denied = (env.PHARN_APP_PROJECT_REFS ?? "").split(/[\s,]+/).filter(Boolean);
   if (!env.DEV_PROJECT_REF || denied.length === 0) {
     return (
       "DATABASE_URL leads to a hosted project. This command runs there only with DEV_PROJECT_REF and " +
-      "PHARN_APP_PROJECT_REFS set (README.md, Hosted development database)."
+      "PHARN_APP_PROJECT_REFS set (README.md, Hosted development database). A DATABASE_URL exported in the shell wins " +
+      "over .env."
     );
   }
   // A pasted URL, for one, would match no ref and so switch the list off.

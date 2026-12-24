@@ -70,8 +70,9 @@ A third job, **Migrate the hosted development database**, runs only on `main`, a
 
 - **Routes:** register every route in `createApp` (`src/api/app.ts`) and nowhere else.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
+- **Crashes:** `runServer` logs an error outside a request as one `crashed` line on stderr and exits with 1. Add no other `uncaughtException` handler.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
-- **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) give a test the API in its own process, the second on a new, migrated database.
+- **Tests:** `testApi(url)` and `createTestApi()` (`test/api/support/test-api.ts`) call the API inside the test process, without a port or a server; the second also makes a new, migrated database. `test/main.test.ts` covers the real process.
 
 ## Database
 
