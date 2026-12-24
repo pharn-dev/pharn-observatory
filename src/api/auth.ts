@@ -1,12 +1,15 @@
-import type { Hono, MiddlewareHandler } from "hono";
+import type { Env, Hono, MiddlewareHandler } from "hono";
+import type { IngestKeyOwner } from "../storage/ingest-keys.js";
 import type { Caller, VerifyCaller } from "./caller-token.js";
+import type { AdmitKey } from "./ingest-key.js";
 import { Refusal } from "./refusal.js";
 
 export type CallerEnv = { Variables: { verifyCaller: VerifyCaller; caller: Caller } };
+export type IngestKeyEnv = { Variables: { admitKey: AdmitKey; ingestKey: IngestKeyOwner } };
 
 const declarations = new WeakSet<object>();
 
-function declaration<H extends MiddlewareHandler<CallerEnv>>(handler: H): H {
+function declaration<E extends Env>(handler: MiddlewareHandler<E>): MiddlewareHandler<E> {
   declarations.add(handler);
   return handler;
 }
@@ -24,18 +27,28 @@ export const callerToken: MiddlewareHandler<CallerEnv> = declaration(async (c, n
   await next();
 });
 
-const reserved = () => declaration(() => Promise.reject(new Refusal(401, { code: "RESERVED" })));
-
-/** Declares a route for an SDK's ingest key. Refuses every call until CORE-1295 adds the keys. */
-export const ingestKey = reserved();
+/**
+ * Declares a route for an SDK's ingest key, and holds it to the limits before the body is read. Its handler finds the
+ * organization, the repository and the environment of the key in `c.var.ingestKey`: nothing in the request may name them.
+ */
+export const ingestKey: MiddlewareHandler<IngestKeyEnv> = declaration(async (c, next) => {
+  c.set("ingestKey", await c.var.admitKey(c.req.header("Authorization")));
+  await next();
+});
 
 /** Declares a route for calls from pharn-api itself. Refuses every call until CORE-1307 adds their check. */
-export const internal = reserved();
+export const internal = declaration(() => Promise.reject(new Refusal(401, { code: "RESERVED" })));
 
-/** Gives `callerToken` its verifier. */
-export function provideVerifier(verifyCaller: VerifyCaller): MiddlewareHandler<CallerEnv> {
+/** Gives `callerToken` and `ingestKey` their checks. */
+export function provideChecks(
+  verifyCaller: VerifyCaller,
+  admitKey: AdmitKey,
+): MiddlewareHandler<{
+  Variables: Pick<CallerEnv["Variables"], "verifyCaller"> & Pick<IngestKeyEnv["Variables"], "admitKey">;
+}> {
   return async (c, next) => {
     c.set("verifyCaller", verifyCaller);
+    c.set("admitKey", admitKey);
     await next();
   };
 }

@@ -11,3 +11,4 @@ Each entry states its status, its date, who decided, the decision, the reasons a
 | [0003](0003-hosted-development-database.md) | The hosted development database                        | Accepted | 2026-12-23 |
 | [0004](0004-caller-token.md)                | The caller token that pharn-api signs                  | Accepted | 2026-12-23 |
 | [0005](0005-hosted-logs.md)                 | Hosted logs in the EU, and what a log line may hold    | Accepted | 2026-12-23 |
+| [0006](0006-production-errors.md)           | Production errors, ingest keys and their limits        | Accepted | 2026-12-24 |

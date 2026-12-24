@@ -1,10 +1,17 @@
 import { HTTPException } from "hono/http-exception";
 
-const BODIES = { 401: "unauthorized", 403: "forbidden", 503: "unavailable" } as const;
+const BODIES = {
+  400: "bad_request",
+  401: "unauthorized",
+  403: "forbidden",
+  404: "not_found",
+  409: "limit_reached",
+  503: "unavailable",
+} as const;
 
 /**
  * Ends a call with a fixed body, which does not say why. The log line does, through the name and code of `cause`, or
- * through `code` when there is no cause. Neither may come from the token.
+ * through `code` when there is no cause. Neither may come from the token or the request.
  */
 export class Refusal extends HTTPException {
   override readonly name = "Refusal";

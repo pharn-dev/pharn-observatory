@@ -86,10 +86,14 @@ it("leaves only the health endpoints of the real API open", async () => {
   await real.close();
 });
 
-it.each(["/ingest", "/internal"])("refuses every call to the reserved kind of %s", async (path) => {
+it.each([
+  // Its real check has tests of its own, in intake.test.ts.
+  { path: "/ingest", body: { code: "key_invalid" }, code: "KEY_FORMAT" },
+  { path: "/internal", body: { error: "unauthorized" }, code: "RESERVED" },
+])("refuses a caller token on a route of another kind: $path", async ({ path, body, code }) => {
   const response = await api.request(path, { headers: await authorization() });
-  expect([response.status, await response.json()]).toEqual([401, { error: "unauthorized" }]);
-  expect(lastLine()).toMatchObject({ route: path, code: "RESERVED" });
+  expect([response.status, await response.json()]).toEqual([401, body]);
+  expect(lastLine()).toMatchObject({ route: path, code });
 });
 
 it("refuses HEAD like GET", async () => {
