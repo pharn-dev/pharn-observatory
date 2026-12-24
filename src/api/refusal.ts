@@ -6,6 +6,7 @@ const BODIES = {
   403: "forbidden",
   404: "not_found",
   409: "limit_reached",
+  413: "too_large",
   503: "unavailable",
 } as const;
 

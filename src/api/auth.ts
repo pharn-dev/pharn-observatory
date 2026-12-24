@@ -1,10 +1,11 @@
 import type { Env, Hono, MiddlewareHandler } from "hono";
 import type { IngestKeyOwner } from "../storage/ingest-keys.js";
-import type { Caller, VerifyCaller } from "./caller-token.js";
+import type { Caller, InternalCaller, TokenVerifiers } from "./caller-token.js";
 import type { AdmitKey } from "./ingest-key.js";
 import { Refusal } from "./refusal.js";
 
-export type CallerEnv = { Variables: { verifyCaller: VerifyCaller; caller: Caller } };
+export type CallerEnv = { Variables: Pick<TokenVerifiers, "verifyCaller"> & { caller: Caller } };
+export type InternalEnv = { Variables: Pick<TokenVerifiers, "verifyInternal"> & { internal: InternalCaller } };
 export type IngestKeyEnv = { Variables: { admitKey: AdmitKey; ingestKey: IngestKeyOwner } };
 
 const declarations = new WeakSet<object>();
@@ -19,11 +20,15 @@ export const publicRoute = declaration(async (_c, next) => {
   await next();
 });
 
+function bearerToken(authorization: string | undefined): string {
+  const token = /^Bearer (\S+)$/i.exec(authorization ?? "")?.[1];
+  if (token === undefined) throw new Refusal(401, { code: "NO_TOKEN" });
+  return token;
+}
+
 /** Declares a route that needs a caller token. Its handler finds the verified caller in `c.var.caller`. */
 export const callerToken: MiddlewareHandler<CallerEnv> = declaration(async (c, next) => {
-  const token = /^Bearer (\S+)$/i.exec(c.req.header("Authorization") ?? "")?.[1];
-  if (token === undefined) throw new Refusal(401, { code: "NO_TOKEN" });
-  c.set("caller", await c.var.verifyCaller(token));
+  c.set("caller", await c.var.verifyCaller(bearerToken(c.req.header("Authorization"))));
   await next();
 });
 
@@ -36,18 +41,23 @@ export const ingestKey: MiddlewareHandler<IngestKeyEnv> = declaration(async (c, 
   await next();
 });
 
-/** Declares a route for calls from pharn-api itself. Refuses every call until CORE-1307 adds their check. */
-export const internal = declaration(() => Promise.reject(new Refusal(401, { code: "RESERVED" })));
+/**
+ * Declares a route for calls that pharn-api makes on its own, for no user. Its handler finds the organization of the
+ * verified internal token in `c.var.internal`.
+ */
+export const internal: MiddlewareHandler<InternalEnv> = declaration(async (c, next) => {
+  c.set("internal", await c.var.verifyInternal(bearerToken(c.req.header("Authorization"))));
+  await next();
+});
 
-/** Gives `callerToken` and `ingestKey` their checks. */
+/** Gives `callerToken`, `internal` and `ingestKey` their checks. */
 export function provideChecks(
-  verifyCaller: VerifyCaller,
+  { verifyCaller, verifyInternal }: TokenVerifiers,
   admitKey: AdmitKey,
-): MiddlewareHandler<{
-  Variables: Pick<CallerEnv["Variables"], "verifyCaller"> & Pick<IngestKeyEnv["Variables"], "admitKey">;
-}> {
+): MiddlewareHandler<{ Variables: TokenVerifiers & Pick<IngestKeyEnv["Variables"], "admitKey"> }> {
   return async (c, next) => {
     c.set("verifyCaller", verifyCaller);
+    c.set("verifyInternal", verifyInternal);
     c.set("admitKey", admitKey);
     await next();
   };

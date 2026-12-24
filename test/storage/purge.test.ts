@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PLAN_IDS, type PlanId } from "../../src/domain/plans.js";
-import { insertErrors } from "./support/rows.js";
+import { insertErrors, insertLandedChange } from "./support/rows.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 
 /** What pharn.dev sells. A new plan fails the typecheck until it is here. */
@@ -31,6 +31,36 @@ describe.skipIf(NO_DATABASE)("the purge of expired errors", () => {
     await purge();
     expect((await errorIds()).sort()).toEqual(kept.sort());
     expect(await commitCount()).toBe(PLAN_IDS.length);
+  });
+
+  it("keeps landed changes and the events of fix pull requests just as long", async () => {
+    const { client } = database;
+    for (const plan of PLAN_IDS) {
+      await client`insert into organizations (id, plan_id) values (${plan}, ${plan})`;
+      for (const daysAgo of [HISTORY_DAYS[plan] - 1, HISTORY_DAYS[plan] + 1]) {
+        await insertLandedChange(client, { organization: plan, daysAgo });
+      }
+    }
+    await purge();
+    const left = async (table: string, time: string) => [
+      ...(await client.unsafe(`select organization_id as plan, extract(day from now() - ${time})::int as days,
+        count(*)::int from ${table} group by 1, 2 order by 1`)),
+    ];
+    const kept = PLAN_IDS.map((plan) => ({ plan, days: HISTORY_DAYS[plan] - 1, count: 1 })).sort((a, b) =>
+      a.plan < b.plan ? -1 : 1,
+    );
+    expect(await left("landed_changes", "landed_at")).toEqual(kept);
+    expect(await left("fix_pull_requests", "opened_at")).toEqual(kept);
+    expect(await client`select from landed_change_files`).toHaveLength(2 * PLAN_IDS.length);
+  });
+
+  it("deletes more than one batch of landed changes in one run", async () => {
+    const { client } = database;
+    for (let index = 0; index < 51; index += 1)
+      await insertLandedChange(client, { organization: "org_a", daysAgo: 31 + index });
+    await purge();
+    expect(await client`select from landed_changes`).toHaveLength(0);
+    expect(await client`select from fix_pull_requests`).toHaveLength(0);
   });
 
   it("gives an organization without another plan the shortest history", async () => {

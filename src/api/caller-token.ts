@@ -9,13 +9,21 @@ export interface Caller {
   readonly permissions: ReadonlySet<string>;
 }
 
-/** Rejects with a `Refusal`: 401 for a token that is not valid, 503 when the key set cannot be read. */
+/** pharn-api itself, which acts for one organization and for no user, so it has no permissions. */
+export type InternalCaller = Pick<Caller, "organizationId">;
+
+/** Both reject with a `Refusal`: 401 for a token that is not valid, 503 when the key set cannot be read. */
 export type VerifyCaller = (token: string) => Promise<Caller>;
+export type VerifyInternal = (token: string) => Promise<InternalCaller>;
+
+export interface TokenVerifiers {
+  readonly verifyCaller: VerifyCaller;
+  readonly verifyInternal: VerifyInternal;
+}
 
 /** The token of docs/decisions/0004-caller-token.md. Times are in seconds. */
 const TOKEN = {
   algorithms: ["ES256"],
-  typ: "caller+jwt",
   audience: "observatory",
   // jose checks `exp` only when it is there. `maxTokenAge` requires `iat`, and limits the lifetime whatever `exp` says.
   requiredClaims: ["exp"],
@@ -23,10 +31,14 @@ const TOKEN = {
   clockTolerance: 10,
 } satisfies JWTVerifyOptions;
 
-const CLAIMS = z.object({
+/** What keeps each kind of token from passing as the other. */
+const CALLER_TYPE = "caller+jwt";
+const INTERNAL_TYPE = "internal+jwt";
+
+/** docs/decisions/0007-landed-changes.md: the claims of the caller token that are not about a user. */
+const INTERNAL_CLAIMS = z.object({
   // jose also takes a list that holds the audience.
   aud: z.literal(TOKEN.audience),
-  sub: z.string().min(1),
   org_id: z.string().transform((value, context) => {
     try {
       return toOrganizationId(value);
@@ -35,8 +47,9 @@ const CLAIMS = z.object({
       return z.NEVER;
     }
   }),
-  permissions: z.array(z.string()),
 });
+
+const CALLER_CLAIMS = INTERNAL_CLAIMS.extend({ sub: z.string().min(1), permissions: z.array(z.string()) });
 
 /** In milliseconds. An unknown key id fetches the key set again, but not within the cooldown of the last fetch. */
 const KEY_SET = { timeoutDuration: 3000, cacheMaxAge: 600_000, cooldownDuration: 30_000 };
@@ -59,7 +72,7 @@ function spacedFetch(): typeof fetch {
 }
 
 /** Verifies tokens of one issuer with the public keys at `jwksUrl`, which are fetched on first use and cached. */
-export function createCallerVerifier(issuer: string, jwksUrl: string): VerifyCaller {
+export function createTokenVerifiers(issuer: string, jwksUrl: string): TokenVerifiers {
   const keySet = createRemoteJWKSet(new URL(jwksUrl), { ...KEY_SET, [customFetch]: spacedFetch() });
 
   const findKey: JWTVerifyGetKey = async (header, token) => {
@@ -73,19 +86,29 @@ export function createCallerVerifier(issuer: string, jwksUrl: string): VerifyCal
     }
   };
 
-  return async (token) => {
+  async function verify<T>(token: string, typ: string, schema: z.ZodType<T>): Promise<T> {
     try {
-      const { payload } = await jwtVerify(token, findKey, { ...TOKEN, issuer });
-      const claims = CLAIMS.safeParse(payload);
-      // The name of the first claim that fails, as in CLAIMS: never its value.
+      const { payload } = await jwtVerify(token, findKey, { ...TOKEN, typ, issuer });
+      const claims = schema.safeParse(payload);
+      // The name of the first claim that fails, as in the schema: never its value.
       if (!claims.success) throw new Refusal(401, { code: String(claims.error.issues[0]?.path[0]) });
-      const { org_id: organizationId, permissions } = claims.data;
-      return { organizationId, permissions: new Set(permissions) };
+      return claims.data;
     } catch (error) {
       if (error instanceof Refusal) throw error;
       // The claim's name is one of those checked above, never text of the token.
       if (error instanceof errors.JWTClaimValidationFailed) throw new Refusal(401, { code: error.claim });
       throw new Refusal(401, { cause: error });
     }
+  }
+
+  return {
+    async verifyCaller(token) {
+      const { org_id: organizationId, permissions } = await verify(token, CALLER_TYPE, CALLER_CLAIMS);
+      return { organizationId, permissions: new Set(permissions) };
+    },
+    async verifyInternal(token) {
+      const { org_id: organizationId } = await verify(token, INTERNAL_TYPE, INTERNAL_CLAIMS);
+      return { organizationId };
+    },
   };
 }

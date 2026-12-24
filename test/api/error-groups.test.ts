@@ -104,7 +104,8 @@ describe.skipIf(NO_DATABASE)("the API for errors", () => {
         { sha: COMMIT_1, count: 3, lastSeenAt: new Date(now - 1000).toISOString() },
         { sha: COMMIT_2, count: 1, lastSeenAt: new Date(now - 2000).toISOString() },
       ],
-      match: { state: "pending" },
+      // It is matched after the answer, and no landed change has arrived.
+      match: { state: "cannot-tell", outcome: "commit_unknown", path: "src/server/handler.ts", line: 42 },
     };
     expect(answer).toEqual({
       items: [error],
@@ -116,7 +117,7 @@ describe.skipIf(NO_DATABASE)("the API for errors", () => {
       anyStored: true,
     });
     expect(await (await get(api, `${LIST}/${id}`)).json()).toEqual(error);
-    expect(await (await get(api, `${LIST}/${id}/match`)).json()).toEqual({ state: "pending" });
+    expect(await (await get(api, `${LIST}/${id}/match`)).json()).toEqual(error.match);
   });
 
   it("shows an organization nothing of another", async () => {
@@ -170,7 +171,6 @@ describe.skipIf(NO_DATABASE)("the API for errors", () => {
       daysAgo: 1,
       errors: 3,
     });
-    // CORE-1307 will write these.
     await client`update production_errors set match_outcome = 'file_changed_later', match_path = 'src/a.ts',
       match_line = 4, matched_at = now() where id = ${unknown}`;
     await client`update production_errors set match_outcome = 'matched', match_path = 'src/a.ts', match_line = 4,

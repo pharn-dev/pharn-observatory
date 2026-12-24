@@ -22,7 +22,7 @@ Without a global pnpm, write `corepack pnpm` in place of `pnpm`.
 | `pnpm db:stop`                       | Stop it and keep its data; add `--no-backup` to delete the data       |
 | `pnpm db:generate --name <name>`     | Write a migration for what changed in `src/storage/schema`            |
 | `pnpm db:migrate`                    | Apply every pending migration to `DATABASE_URL`                       |
-| `pnpm db:seed`                       | Add the test organization and project; a second run adds nothing      |
+| `pnpm db:seed [file]`                | Add the test organization and project, and landed changes of a file   |
 | `pnpm db:status`                     | List each migration and its state; fail unless all are applied        |
 | `pnpm dev:token`                     | Print a token of the issuer that `pnpm dev` started                   |
 | `pnpm log:check`                     | Send one line to the hosted log service; needs `LOG_TOKEN`            |
@@ -79,9 +79,10 @@ A third job, **Migrate the hosted development database**, runs only on `main`, a
   - `callerToken`: needs a verified token ([decision 0004](docs/decisions/0004-caller-token.md)). Use this one.
   - `publicRoute`: open to anyone. Only `/health` and `/health/ready`, and a test keeps it so.
   - `ingestKey`: needs an SDK's ingest key, within its limits ([decision 0006](docs/decisions/0006-production-errors.md)). Only for the intake. Its handler takes the organization, the repository and the environment from `c.var.ingestKey`, never from the request.
-  - `internal` (CORE-1307): reserved, and refuses every call for now.
-- **Organization:** a handler takes it from `c.var.caller.organizationId`, or after `ingestKey` from `c.var.ingestKey.organizationId`, and nowhere else. In `src/api` outside `caller-token.ts`, lint refuses every import of `src/domain/organization-id.ts` (a parameter has the type `Caller["organizationId"]`) and every assertion or type argument that names `Caller`. It goes by names, so `as never`, an alias of the type or a helper in another layer gets past it: write none. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
+  - `internal`: needs a verified internal token, for a call that pharn-api makes on its own and for no user ([decision 0007](docs/decisions/0007-landed-changes.md)). It has no permissions.
+- **Organization:** a handler takes it from `c.var.caller.organizationId`, after `ingestKey` from `c.var.ingestKey.organizationId`, or after `internal` from `c.var.internal.organizationId`, and nowhere else. In `src/api` outside `caller-token.ts`, lint refuses every import of `src/domain/organization-id.ts` (a parameter has the type `Caller["organizationId"]`) and every assertion or type argument that names `Caller` or `InternalCaller`. It goes by names, so `as never`, an alias of the type or a helper in another layer gets past it: write none. When the URL or the body names one too, pass it to `requireOwnOrganization`, which answers 403 for another. `requirePermission(name)` goes after `callerToken`.
 - **Refusals:** throw a `Refusal`. Its body is fixed, and its `code` goes to the log, so it never holds text of the token. The intake throws an `IntakeRefusal`: released SDKs know its bodies, so never change one. `src/api/production-errors.v1.json` is Phargus's file: change it there first.
+- **After the answer:** work that a request leaves behind goes through `Background` (`src/api/background.ts`), which runs one match at a time and ends at a stop. Start no other promise that outlives its request.
 - **Variables:** add a new one to `VARIABLES` (`src/config.ts`), `.env.example` and the table in `README.md`. A message about it names the variable, never its value.
 - **Crashes:** `src/crash.ts` logs an error that nothing caught as one `crashed` line on stderr, sends it to the hosted service and exits with 1. Add no other `uncaughtException` handler.
 - **Logs:** log only through the `Logger` of `src/domain/log.ts`. A line holds only the fields listed there, and none may carry what the list below names. Never log or print an error itself: use `describeError`.
@@ -104,6 +105,7 @@ The service has its own Postgres 17 on Supabase. [Decision 0002](docs/decisions/
 - `test/storage/table-conventions.test.ts` fails on any other table that is not in its allow-list.
 - Query through `Database.forOrganization(organizationId)`. When a query needs more than it offers, such as a join, add a method there that applies the organization filter. Its SQL can be in a file of its own beside `database.ts`, which then calls it with the organization id.
 - Two things run without an organization, and nothing else may: `Database.admitIngestKey`, which finds the organization of an ingest key, and the hourly job `purge_expired_errors` in the database.
+- What reads or takes back a match runs in a transaction that starts with `lockOrganization`, as `matchError` and `recordLandedChange` do. Without it, a match can miss a landed change that arrives meanwhile.
 - Do not log a Drizzle error as it is: its message holds the query's parameters. Nor a connection error: it names the host. `failureReason` in `src/storage/migrations.ts` returns what may be printed.
 
 **Migrations**

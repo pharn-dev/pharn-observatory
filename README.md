@@ -4,7 +4,7 @@ The Pharn observatory service. It takes production errors as metadata and matche
 
 It is a service of its own, with its own database. Its caller is pharn-api, which owns users, permissions and billing; the observatory has no user login.
 
-**Status:** early. The service stores production errors and serves them to pharn-api. It does not match them to a pull request yet: that needs the landed changes (CORE-1307).
+**Status:** early. The service stores production errors and serves them to pharn-api. It matches each one to the pull request that added its line, from the landed changes that pharn-api will send (CORE-1319).
 
 ## Run
 
@@ -40,6 +40,8 @@ pnpm --silent dev:token org_test some:permission
 
 A token is valid for 5 minutes. Send it as `Authorization: Bearer <token>`. `pnpm start` runs no issuer, so with the local settings such a route answers 503 there. [Decision 0004](docs/decisions/0004-caller-token.md) describes the token.
 
+pharn-api's own calls, such as `POST /v1/landed-changes`, need an internal token instead: `pnpm --silent dev:token --internal org_test`. [Decision 0007](docs/decisions/0007-landed-changes.md) describes it and the bodies.
+
 ### Send an error and read it back
 
 An SDK sends errors with an ingest key, which belongs to one repository and one environment. While `pnpm dev` runs, make a key, send the fixture with it, and list what is stored:
@@ -50,6 +52,12 @@ INGEST=$(curl -s http://127.0.0.1:4100/v1/ingest-keys -H "Authorization: Bearer 
   --json '{ "githubRepoId": 1, "environment": "other" }' | node -p 'JSON.parse(fs.readFileSync(0)).key')
 curl http://127.0.0.1:4100/api/v1/errors -H "Authorization: Bearer $INGEST" --json @test/fixtures/phargus-0.4.0.json
 curl "http://127.0.0.1:4100/v1/error-groups?sort=count" -H "Authorization: Bearer $TOKEN"
+```
+
+Its first error is `cannot-tell`, because the service does not know the commit yet. Load the landed changes of that repository from a file, and list the errors again: it is matched with pull request 41, which added the line before the file was renamed.
+
+```bash
+pnpm db:seed test/fixtures/landed-changes.json
 ```
 
 The list has only errors seen in the last 30 days, and the fixture's are of 2026-12-06: when that is longer ago, send a copy with a newer `firstSeen` and `lastSeen`. [Decision 0006](docs/decisions/0006-production-errors.md) has every route, the limits and how long errors are kept.
@@ -105,7 +113,7 @@ pnpm log:check
 
 ## Database
 
-`pnpm db:start` starts Postgres 17 in the image Supabase uses, on port 54322. `pnpm db:migrate` applies every migration in `drizzle/`, and `pnpm db:seed` adds the test organization and project; a second run of either changes nothing. `pnpm db:status` shows what is applied, and `pnpm db:stop` stops the database and keeps its data.
+`pnpm db:start` starts Postgres 17 in the image Supabase uses, on port 54322. `pnpm db:migrate` applies every migration in `drizzle/`, and `pnpm db:seed` adds the test organization and project, with the landed changes of a JSON file when you name one; a second run of either changes nothing. `pnpm db:status` shows what is applied, and `pnpm db:stop` stops the database and keeps its data.
 
 `pnpm dev`, `db:migrate`, `db:seed` and `db:status` refuse a database that is not on this machine, except the [hosted development database](#hosted-development-database) with the settings described there. A `DATABASE_URL` exported in your shell wins over the one in `.env`. `pnpm start` also takes a database elsewhere.
 

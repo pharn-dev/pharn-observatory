@@ -43,6 +43,20 @@
       "when": 1798115382384,
       "tag": "0005_purge_expired_errors",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798119367243,
+      "tag": "0006_landed_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798119367835,
+      "tag": "0007_purge_landed_changes",
+      "breakpoints": true
     }
   ]
 }

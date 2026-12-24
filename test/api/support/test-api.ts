@@ -1,7 +1,8 @@
 import type { Hono } from "hono";
 import type { Issuer } from "../../../dev/issuer.js";
 import { createApp } from "../../../src/api/app.js";
-import { createCallerVerifier } from "../../../src/api/caller-token.js";
+import { createBackground } from "../../../src/api/background.js";
+import { createTokenVerifiers } from "../../../src/api/caller-token.js";
 import { createLogger } from "../../../src/domain/log.js";
 import { Database } from "../../../src/storage/database.js";
 import { createTestDatabase, type TestDatabase } from "../../storage/support/test-database.js";
@@ -16,6 +17,7 @@ export interface TestApi {
   readonly database: Database;
   /** Every line logged so far. */
   readonly lines: readonly string[];
+  /** Waits for the matches after the answer too, so that they do not run into the next test. */
   request(path: string, init?: RequestInit): Promise<Response>;
   close(): Promise<void>;
 }
@@ -27,14 +29,23 @@ export interface TestApi {
 export function testApi(url: string, issuer: TrustedIssuer = NO_ISSUER): TestApi {
   const lines: string[] = [];
   const database = new Database(url);
-  const verifyCaller = createCallerVerifier(issuer.url, issuer.jwksUrl);
-  const app = createApp({ database, log: createLogger((line) => lines.push(line)), verifyCaller });
+  const verifiers = createTokenVerifiers(issuer.url, issuer.jwksUrl);
+  const log = createLogger((line) => lines.push(line));
+  const background = createBackground(log);
+  const app = createApp({ database, log, verifiers, background });
   return {
     app,
     database,
     lines,
-    request: async (path, init) => app.request(path, init),
-    close: () => database.close(),
+    request: async (path, init) => {
+      const response = await app.request(path, init);
+      await background.idle();
+      return response;
+    },
+    close: async () => {
+      await background.stop(2000);
+      await database.close();
+    },
   };
 }
 

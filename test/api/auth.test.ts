@@ -27,7 +27,7 @@ beforeAll(async () => {
       return c.text("ok");
     })
     .get("/ingest", ingestKey, (c) => c.text("ok"))
-    .get("/internal", internal, (c) => c.text("ok"));
+    .get("/internal", internal, (c) => c.json(c.var.internal));
 });
 afterAll(async () => {
   await api.close();
@@ -89,11 +89,43 @@ it("leaves only the health endpoints of the real API open", async () => {
 it.each([
   // Its real check has tests of its own, in intake.test.ts.
   { path: "/ingest", body: { code: "key_invalid" }, code: "KEY_FORMAT" },
-  { path: "/internal", body: { error: "unauthorized" }, code: "RESERVED" },
+  { path: "/internal", body: { error: "unauthorized" }, code: "typ" },
 ])("refuses a caller token on a route of another kind: $path", async ({ path, body, code }) => {
   const response = await api.request(path, { headers: await authorization() });
   expect([response.status, await response.json()]).toEqual([401, body]);
   expect(lastLine()).toMatchObject({ route: path, code });
+});
+
+describe("a route for pharn-api itself", () => {
+  const call = (token: string, path = "/internal") =>
+    api.request(path, { headers: { Authorization: `Bearer ${token}` } });
+
+  it("gives its handler the organization of an internal token, and nothing else", async () => {
+    const response = await call(await issuer.signInternal({ org_id: "org_a", sub: "user_test" }));
+    expect([response.status, await response.json()]).toEqual([200, { organizationId: "org_a" }]);
+  });
+
+  it("refuses a call without a token", async () => {
+    expect((await api.request("/internal")).status).toBe(401);
+    expect(lastLine()).toMatchObject({ code: "NO_TOKEN" });
+  });
+
+  it.each([
+    ["org_id", { org_id: "org a" }],
+    ["org_id", { org_id: undefined }],
+    ["aud", { aud: "pharn-api" }],
+    ["iss", { iss: "https://other.example" }],
+    ["exp", { exp: undefined }],
+  ])("refuses an internal token with a wrong %s: %j", async (code, claims) => {
+    expect((await call(await issuer.signInternal(claims))).status).toBe(401);
+    expect(lastLine()).toMatchObject({ code });
+  });
+
+  it("does not let an internal token pass as a caller, even with permissions", async () => {
+    const token = await issuer.signInternal({ sub: "user_test", permissions: ["errors:read"] });
+    expect((await call(token, "/reports")).status).toBe(401);
+    expect(lastLine()).toMatchObject({ code: "typ" });
+  });
 });
 
 it("refuses HEAD like GET", async () => {

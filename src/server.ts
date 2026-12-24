@@ -1,7 +1,8 @@
 import type { Writable } from "node:stream";
 import { setTimeout } from "node:timers/promises";
 import { createApp } from "./api/app.js";
-import { createCallerVerifier } from "./api/caller-token.js";
+import { createBackground, type Background } from "./api/background.js";
+import { createTokenVerifiers } from "./api/caller-token.js";
 import { startHttpServer } from "./api/http-server.js";
 import { logTarget, readConfig, type Config } from "./config.js";
 import { onCrash } from "./crash.js";
@@ -11,6 +12,9 @@ import { Database } from "./storage/database.js";
 
 /** How long open requests have to finish after a stop signal. Closing the database then takes 5 s at most. */
 const STOP_TIMEOUT_MS = 10_000;
+
+/** How long the match of one error, which is under way in a stop, has to finish. The rest of them are dropped. */
+const MATCH_STOP_TIMEOUT_MS = 2000;
 
 /** How long the last log lines have to reach the hosted service. In a stop it starts when the database has closed. */
 const HOSTED_LOGS_TIMEOUT_MS = 4000;
@@ -70,10 +74,13 @@ async function serve(
   });
 
   let database: Database | undefined;
+  let background: Background | undefined;
   try {
     database = new Database(config.DATABASE_URL);
-    const verifyCaller = createCallerVerifier(config.CALLER_ISSUER, config.CALLER_JWKS_URL);
-    const server = await startHttpServer(createApp({ database, log, verifyCaller }), config.PORT);
+    const verifiers = createTokenVerifiers(config.CALLER_ISSUER, config.CALLER_JWKS_URL);
+    background = createBackground(log);
+    const app = createApp({ database, log, verifiers, background });
+    const server = await startHttpServer(app, config.PORT);
     log.info("listening", { port: server.port });
     await stopSignal;
     log.info("stopping");
@@ -84,6 +91,7 @@ async function serve(
     log.error("failed", { port: config.PORT, ...describeError(error) });
     return 1;
   } finally {
+    await background?.stop(MATCH_STOP_TIMEOUT_MS);
     // An error here leaves the hosted logs open, for the line of the crash that it becomes.
     await database?.close();
     // That failed the queries of requests that were cut off. They log their end within this turn.

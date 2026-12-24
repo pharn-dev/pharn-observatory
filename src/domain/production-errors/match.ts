@@ -32,7 +32,9 @@ export const MATCH_AUTHOR_KINDS = ["agent", "human"] as const;
 
 export type MatchAuthorKind = (typeof MATCH_AUTHOR_KINDS)[number];
 
-export type ChangedFileStatus = "added" | "modified" | "renamed" | "deleted" | "other";
+export const CHANGED_FILE_STATUSES = ["added", "modified", "renamed", "deleted", "other"] as const;
+
+export type ChangedFileStatus = (typeof CHANGED_FILE_STATUSES)[number];
 
 /** Inclusive, counted from 1. */
 export type LineRange = readonly [start: number, end: number];

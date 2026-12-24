@@ -2,6 +2,7 @@
 const EVENTS = [
   "listening",
   "request",
+  "match failed",
   "stopping",
   "stopped",
   "stopped with requests cut off",
