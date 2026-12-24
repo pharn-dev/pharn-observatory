@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { aggregateGroups, MAX_COUNT } from "../../src/domain/production-errors/aggregate.js";
 import type { ErrorGroup } from "../../src/domain/production-errors/payload.js";
 import { toOrganizationId } from "../../src/domain/organization-id.js";
@@ -93,6 +93,40 @@ describe.skipIf(NO_DATABASE)("stored production errors", () => {
   it("write nothing for a report without errors", async () => {
     expect(await record([])).toEqual({ errorIds: [], commits: 0 });
     expect(await stored()).toEqual([]);
+  });
+
+  it("are read with the counts that their commits had at the same moment", async () => {
+    await record([group()]);
+    const { reading } = await testDatabase.client.begin(async (transaction) => {
+      await transaction`lock table production_error_commits in access exclusive mode`;
+      const reading = stored();
+      // The read now has the errors, and waits for their commits.
+      const waiting = () => transaction`
+        select from pg_locks where relation = 'production_error_commits'::regclass and not granted`;
+      await vi.waitFor(async () => expect(await waiting()).toHaveLength(1), { timeout: 4000 });
+      await transaction`update production_errors set count = 6`;
+      await transaction`update production_error_commits set count = 6`;
+      return { reading };
+    });
+    const [error] = await reading;
+    expect(error?.commits.map(({ count }) => count)).toEqual([error?.count]);
+  });
+
+  it("are not written once their time is over, the wait for a connection included", async () => {
+    const { client } = testDatabase;
+    const own = new Database(testDatabase.url);
+    const report = { ...SOURCE, groups: aggregateGroups([group()]) };
+    await client.begin(async (transaction) => {
+      await transaction`lock table production_errors in access exclusive mode`;
+      const start = performance.now();
+      // The driver has 10 connections: the last two writes get none.
+      const writes = Array.from({ length: 12 }, () => own.forOrganization(ORG_A).recordErrors(report, 500));
+      const results = await Promise.allSettled(writes);
+      expect(results.filter(({ status }) => status === "rejected")).toHaveLength(12);
+      expect(performance.now() - start).toBeLessThan(2500); // Less than one statement may take.
+    });
+    await own.close(); // Waits for whatever is still under way.
+    expect(await client`select from production_errors`).toHaveLength(0);
   });
 
   it.each([

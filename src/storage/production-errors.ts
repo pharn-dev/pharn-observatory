@@ -20,8 +20,14 @@ import { MAX_COUNT, type AggregatedGroups } from "../domain/production-errors/ag
 import type { Handle } from "./database.js";
 import { productionErrorCommits, productionErrors } from "./schema/production-errors.js";
 
-/** Phargus gives up after 10 s and sends again. A write that ended after that would be counted twice. */
-const WRITE_TIMEOUT_MS = 3000;
+/**
+ * For a whole write, the wait for a connection included. Phargus gives up after 10 s and sends again, so a write that
+ * ended after that would be counted twice. The check of the key, which comes first, takes 2 s at most.
+ */
+export const WRITE_TIMEOUT_MS = 5000;
+
+/** For each statement of a write. One that waits for a lock then fails alone, and its connection stays open. */
+const STATEMENT_TIMEOUT_MS = 3000;
 
 export interface ErrorReport {
   readonly githubRepoId: number;
@@ -51,15 +57,27 @@ const latest = (column: PgColumn) => sql`case
   when ${newValue(productionErrors.lastSeenAt)} >= ${productionErrors.lastSeenAt} then ${newValue(column)} else ${column}
 end`;
 
-/** Adds a report to the stored errors, in one transaction. Sent again, it adds its counts and no row. */
+/**
+ * Adds a report to the stored errors, in one transaction. Sent again, it adds its counts and no row. `signal` aborts
+ * `timeoutMs` after the call, and from then on nothing is committed. Only a commit that the server has already begun
+ * can still end later.
+ */
 export async function recordErrors(
   handle: Handle,
   organizationId: OrganizationId,
   { githubRepoId, environment, runtime, groups }: ErrorReport,
+  timeoutMs: number,
+  signal: AbortSignal,
 ): Promise<RecordedErrors> {
   if (groups.errors.length === 0) return { errorIds: [], commits: 0 };
+  const deadline = performance.now() + timeoutMs;
   return handle.transaction(async (transaction) => {
-    await transaction.execute(sql`select set_config('statement_timeout', ${String(WRITE_TIMEOUT_MS)}, true)`);
+    // The wait for the connection may have taken all the time.
+    signal.throwIfAborted();
+    // The server ends the transaction at the deadline as well, so a commit that the network held up comes too late.
+    const left = Math.max(1, Math.ceil(deadline - performance.now())); // 0 would be no limit.
+    await transaction.execute(sql`select set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true),
+      set_config('transaction_timeout', ${String(left)}, true)`);
     const stored = await transaction
       .insert(productionErrors)
       .values(
@@ -114,6 +132,8 @@ export async function recordErrors(
           set: mergeSeen(productionErrorCommits),
         });
     }
+    // The commit is next.
+    signal.throwIfAborted();
     return { errorIds: stored.map(({ id }) => id), commits: commits.length };
   });
 }
@@ -153,45 +173,54 @@ function matching(organizationId: OrganizationId, { since, githubRepoId, environ
   );
 }
 
-/** Each error of `where` with its latest commits. `where` holds the organization already. */
+/**
+ * Each error of `where` with its latest commits. `where` holds the organization already. Both queries read one
+ * snapshot: otherwise a report stored between them would be in the counts of the commits and not in those of their
+ * errors.
+ */
 async function readErrors(
   handle: Handle,
   organizationId: OrganizationId,
   where: SQL | undefined,
   { sort, limit, offset, commits: shown }: ErrorPage,
 ) {
-  const newest = [desc(productionErrors.lastSeenAt), desc(productionErrors.id)];
-  const errors = await handle
-    .select(getTableColumns(productionErrors))
-    .from(productionErrors)
-    .where(where)
-    .orderBy(...(sort === "count" ? [desc(productionErrors.count), ...newest] : newest))
-    .limit(limit)
-    .offset(offset);
-  if (errors.length === 0) return [];
+  return handle.transaction(
+    async (transaction) => {
+      const newest = [desc(productionErrors.lastSeenAt), desc(productionErrors.id)];
+      const errors = await transaction
+        .select(getTableColumns(productionErrors))
+        .from(productionErrors)
+        .where(where)
+        .orderBy(...(sort === "count" ? [desc(productionErrors.count), ...newest] : newest))
+        .limit(limit)
+        .offset(offset);
+      if (errors.length === 0) return [];
 
-  const { productionErrorId, commitSha, count, lastSeenAt } = productionErrorCommits;
-  const ids = errors.map(({ id }) => id);
-  const ranked = handle
-    .select({
-      productionErrorId,
-      commitSha,
-      count,
-      lastSeenAt,
-      rank: sql<number>`(row_number() over (partition by ${productionErrorId} order by ${lastSeenAt} desc, ${commitSha}))::int`.as(
-        "rank",
-      ),
-      total: sql<number>`(count(*) over (partition by ${productionErrorId}))::int`.as("total"),
-    })
-    .from(productionErrorCommits)
-    .where(and(eq(productionErrorCommits.organizationId, organizationId), inArray(productionErrorId, ids)))
-    .as("ranked");
-  const commits = await handle.select().from(ranked).where(lte(ranked.rank, shown)).orderBy(asc(ranked.rank));
-  const byError = Map.groupBy(commits, (commit) => commit.productionErrorId);
-  return errors.map((error) => {
-    const own = byError.get(error.id) ?? [];
-    return { ...error, commits: own, commitCount: own[0]?.total ?? 0 };
-  });
+      const { productionErrorId, commitSha, count, lastSeenAt } = productionErrorCommits;
+      const ids = errors.map(({ id }) => id);
+      const ranked = transaction
+        .select({
+          productionErrorId,
+          commitSha,
+          count,
+          lastSeenAt,
+          rank: sql<number>`(row_number() over (partition by ${productionErrorId} order by ${lastSeenAt} desc, ${commitSha}))::int`.as(
+            "rank",
+          ),
+          total: sql<number>`(count(*) over (partition by ${productionErrorId}))::int`.as("total"),
+        })
+        .from(productionErrorCommits)
+        .where(and(eq(productionErrorCommits.organizationId, organizationId), inArray(productionErrorId, ids)))
+        .as("ranked");
+      const commits = await transaction.select().from(ranked).where(lte(ranked.rank, shown)).orderBy(asc(ranked.rank));
+      const byError = Map.groupBy(commits, (commit) => commit.productionErrorId);
+      return errors.map((error) => {
+        const own = byError.get(error.id) ?? [];
+        return { ...error, commits: own, commitCount: own[0]?.total ?? 0 };
+      });
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export type StoredError = Awaited<ReturnType<typeof readErrors>>[number];

@@ -323,6 +323,37 @@ describe.skipIf(NO_DATABASE)("the intake", () => {
       expect((await send(api, elsewhere, payload())).status).toBe(200);
     });
 
+    it("count a request that the organization's limit refuses for neither, and name the key's first", async () => {
+      const id = await keyId();
+      await counted(id, 299);
+      await counted("organization", 600);
+      expect(await answer(await send(api, key, payload()))).toEqual([429, { code: "workspace_rate_limited" }]);
+      expect([await count(id), await count("organization")]).toEqual([299, 600]);
+      await api.testDatabase.client`update intake_counters set count = 300 where scope = ${id}`;
+      expect(await answer(await send(api, key, payload()))).toEqual([429, { code: "rate_limited" }]);
+      expect([await count(id), await count("organization")]).toEqual([300, 600]);
+    });
+
+    it("let two keys share what is left for their organization, and count only what they let through", async () => {
+      const { client } = api.testDatabase;
+      const other = await copyKey(client, { repository: 778 });
+      const ids = (await client<{ id: string }[]>`select id from ingest_keys`).map(({ id }) => id);
+      for (const id of ids) await counted(id, 0);
+      await counted("organization", 590);
+      const second = testApi(api.testDatabase.url);
+      const responses = await Promise.all(
+        Array.from({ length: 20 }, (_, index) =>
+          send(index % 2 ? api : second, index % 4 < 2 ? key : other, payload([])),
+        ),
+      );
+      await second.close();
+      expect(responses.filter(({ status }) => status === 200)).toHaveLength(10);
+      expect(responses.filter(({ status }) => status === 429)).toHaveLength(10);
+      const counts = await Promise.all(ids.map(count));
+      expect(counts.reduce<number>((sum, value) => sum + (value ?? 0), 0)).toBe(10);
+      expect(await count("organization")).toBe(600);
+    });
+
     it("hold for two instances of the service together", async () => {
       await counted(await keyId(), 290);
       const second = testApi(api.testDatabase.url);

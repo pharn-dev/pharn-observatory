@@ -52,6 +52,16 @@ describe.skipIf(NO_DATABASE)("ingest keys", () => {
     expect(await scope.createIngestKey(newKey(), 1)).toBeDefined();
   });
 
+  it("are listed live ones first, so that no number of revoked ones hides one", async () => {
+    const scope = first.forOrganization(ORG_A);
+    const make = async () => (await scope.createIngestKey(newKey(), MAX_LIVE)) ?? "";
+    const [live, older, newer, newest] = [await make(), await make(), await make(), await make()];
+    for (const id of [older, newer]) await scope.revokeIngestKey(id);
+    const listed = async (limit: number) => (await scope.listIngestKeys(limit)).map(({ id }) => id);
+    expect(await listed(3)).toEqual([newest, live, newer]);
+    expect(await listed(200)).toEqual([newest, live, newer, older]);
+  });
+
   it("move the time of their last use at most once a minute", async () => {
     const { client } = testDatabase;
     const hash = hashIngestKey(await copyKey(client));
@@ -65,5 +75,20 @@ describe.skipIf(NO_DATABASE)("ingest keys", () => {
     expect(await use()).toBe(firstUse);
     await client`update ingest_keys set last_used_at = now() - interval '61 seconds'`;
     expect(await use()).toBeGreaterThanOrEqual(firstUse);
+  });
+
+  // The next minute can start in the middle, once in some hundred runs.
+  it("keep to their limit when many first requests come at the same moment", { retry: 2 }, async () => {
+    const { client } = testDatabase;
+    const hash = hashIngestKey(await copyKey(client));
+    const admissions = await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        (index % 2 ? first : second).admitIngestKey(hash, { key: 5, organization: 600 }, 2000),
+      ),
+    );
+    expect(admissions.filter((admitted) => admitted?.refused === null)).toHaveLength(5);
+    expect(admissions.filter((admitted) => admitted?.refused === "key")).toHaveLength(15);
+    // The key's counter and the organization's.
+    expect([...(await client`select count from intake_counters`)]).toEqual([{ count: 5 }, { count: 5 }]);
   });
 });

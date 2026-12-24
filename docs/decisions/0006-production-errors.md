@@ -14,7 +14,8 @@
 1. `POST /api/v1/errors` keeps pharn-app's path, body, statuses and `{ "code": ... }` bodies, so that a released Phargus works without an update. pharn-api keeps the public address and forwards the call. Every other route answers `{ "error": ... }`.
 2. The body is checked with Phargus's own schema file, byte for byte (`src/api/production-errors.v1.json`). A body with a field outside it is refused with 422: nothing is stripped and nothing of it is stored. Request counts (`traffic`) are checked and not stored.
 3. The organization, the repository and the environment come from the key. The body has no field for them.
-4. A write may take 3 seconds a statement. Phargus gives up after 10 seconds and sends again, so a later success would count twice.
+4. Phargus gives up after 10 seconds and sends again, so a later success would count twice. The check of the key and the limits therefore takes at most 2 seconds. The write takes at most 5, the wait for a database connection included, and 3 a statement. Then the call gets 503, and nothing is committed any more.
+5. The time in which the body arrives has no limit here. A caller that gives up while it sends closes the connection, so its body never ends and nothing is written.
 
 | Status | `code`                                   | When                                                         |
 | ------ | ---------------------------------------- | ------------------------------------------------------------ |
@@ -36,8 +37,8 @@
 ## Decision: limits
 
 1. 300 requests a minute for a key and 600 for an organization, both checked before the body is read. When the database does not answer within 2 seconds, the call gets 503.
-2. The counters are rows in Postgres, one for each key and each organization. The window slides: this minute's count plus the part of the last minute's that is less than 60 seconds ago. A refused request is not counted.
-3. The key lookup and both limits are one statement.
+2. The counters are rows in Postgres, one for each key and each organization. The window slides: this minute's count plus the part of the last minute's that is less than 60 seconds ago. A request that either limit refuses is counted for neither.
+3. The key lookup and both limits are one statement. The requests that are under way during the very first one of an organization are not held to its limit, because there is no counter to lock yet.
 
 ## Decision: retention
 
@@ -54,7 +55,7 @@ Every route takes a caller token ([0004](0004-caller-token.md)). An id of anothe
 | `GET /v1/error-groups`                | `errors:read`   | One page of the errors seen in the last 30 days             |
 | `GET /v1/error-groups/:groupId`       | `errors:read`   | One error, with at most 100 of its commits                  |
 | `GET /v1/error-groups/:groupId/match` | `errors:read`   | The `match` of that error alone                             |
-| `GET /v1/ingest-keys`                 | `ingest:manage` | The newest 200 keys, revoked ones included                  |
+| `GET /v1/ingest-keys`                 | `ingest:manage` | At most 200 keys: the live ones, then the newest revoked    |
 | `POST /v1/ingest-keys`                | `ingest:manage` | 201 with the key, this once. 409 at 50 live keys            |
 | `POST /v1/ingest-keys/:keyId/revoke`  | `ingest:manage` | 204. 404 when the organization has no live key with this id |
 
@@ -88,4 +89,5 @@ The pure match, the rule for when to compute it again, its columns and its place
 - A purge that fails shows only in `cron.job_run_details`. One that stops because its time is up counts there as succeeded.
 - The purge has 24 minutes a day. When more expires than it can delete in that time, such as after a large organization moves to a smaller plan, the rest stays longer than the plan says.
 - Every report moves `last_seen_at`, which is now indexed, so each write of the intake also writes to every index of the row.
+- A report can still count twice when it is committed but Phargus does not get the answer in time: the connection broke in that moment, or the body alone took more than about 3 seconds. Only an id for each report would prevent that, and the body has no field for one.
 - The schema limits every text to the pattern of a name or a path. A secret that an application puts in the name of a class or a function would still pass.

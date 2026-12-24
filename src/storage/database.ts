@@ -19,6 +19,7 @@ import {
   listErrorRepositories,
   listErrors,
   recordErrors,
+  WRITE_TIMEOUT_MS,
   type ErrorFilters,
   type ErrorPage,
   type ErrorReport,
@@ -69,6 +70,9 @@ export class Database {
       // The driver's own wait before it connects again, in seconds, but 1 at most in place of 20. Until then it refuses
       // every query, and /health/ready would answer 503 with the database already up.
       backoff: (attempts) => (0.5 + Math.random() / 2) * Math.min(3 ** attempts / 100, 1),
+      // In seconds, for each query. When the server goes silent, a write that was given up would otherwise keep its
+      // connection, one of 10, until TCP notices after many minutes.
+      query_timeout: 5,
     });
     this.#drizzle = drizzle(this.#client);
   }
@@ -165,7 +169,7 @@ class OrganizationScope {
     return createIngestKey(this.#drizzle, this.#organizationId, key, maxLive);
   }
 
-  /** The newest keys, the revoked ones as well, without their hashes. */
+  /** The live keys, then the newest revoked ones, without their hashes. */
   async listIngestKeys(limit: number) {
     return listIngestKeys(this.#drizzle, this.#organizationId, limit);
   }
@@ -175,9 +179,9 @@ class OrganizationScope {
     return revokeIngestKey(this.#drizzle, this.#organizationId, id);
   }
 
-  /** Adds a report to the stored errors. */
-  async recordErrors(report: ErrorReport) {
-    return recordErrors(this.#drizzle, this.#organizationId, report);
+  /** Adds a report to the stored errors. Rejects after `timeoutMs` at the latest, and commits nothing from then on. */
+  async recordErrors(report: ErrorReport, timeoutMs = WRITE_TIMEOUT_MS) {
+    return within(timeoutMs, (signal) => recordErrors(this.#drizzle, this.#organizationId, report, timeoutMs, signal));
   }
 
   async listErrors(filters: ErrorFilters, page: ErrorPage) {

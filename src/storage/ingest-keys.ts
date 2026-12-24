@@ -26,11 +26,23 @@ export type Admission = IngestKeyOwner & {
 };
 
 /**
- * Counts one request in the row of `scope`, for each row of `source`, unless that would pass the limit. The window
- * slides: the count of this minute, plus the part of the last minute's count that is less than 60 seconds ago. A request
- * over the limit is not counted. The `greatest` is for a statement that waited here while the next minute began.
+ * How many requests the counter `c` has for the last 60 seconds. The window slides: the count of this minute, plus the
+ * part of the last minute's count that is less than 60 seconds ago.
  */
-function hit(client: Client, source: string, scope: ReturnType<Client>, limit: number) {
+const recent = (client: Client) => client`
+  case
+    when c.minute >= date_trunc('minute', now())
+      then c.count + floor(c.previous * (1 - extract(epoch from now() - date_trunc('minute', now())) / 60))
+    when c.minute = date_trunc('minute', now()) - interval '1 minute'
+      then floor(c.count * (1 - extract(epoch from now() - date_trunc('minute', now())) / 60))
+    else 0
+  end`;
+
+/**
+ * Counts one request in the row of `scope`, for each row of `source`. When the row exists, `condition` can refuse that.
+ * The `greatest` is for a statement that waited for a lock while the next minute began.
+ */
+function hit(client: Client, source: string, scope: ReturnType<Client>, condition = client``) {
   return client`
     insert into intake_counters as c (organization_id, scope, minute, count, previous)
     select organization_id, ${scope}, date_trunc('minute', now()), 1, 0 from ${client(source)}
@@ -42,28 +54,44 @@ function hit(client: Client, source: string, scope: ReturnType<Client>, limit: n
         when c.minute = excluded.minute - interval '1 minute' then c.count
         else 0
       end
-    where ${limit} > case
-      when c.minute >= excluded.minute
-        then c.count + floor(c.previous * (1 - extract(epoch from now() - excluded.minute) / 60))
-      when c.minute = excluded.minute - interval '1 minute'
-        then floor(c.count * (1 - extract(epoch from now() - excluded.minute) / 60))
-      else 0
-    end
+    ${condition}
     returning organization_id`;
 }
 
 /**
- * Finds the live key with this hash and counts the request against both limits, in one statement. A key over its own
- * limit takes nothing from its organization's. `Database.admitIngestKey` says why this has no organization.
+ * Finds the live key with this hash and counts the request against both limits, in one statement. A request that either
+ * limit refuses is counted for neither. `Database.admitIngestKey` says why this has no organization.
+ *
+ * - `found` locks the key, so its requests come one after the other, even before it has a counter. Every request takes
+ *   its key first and the organization's counter after it, so no two can wait for each other.
+ * - `counters` locks the counters, and so reads them as the last request left them. It does not compare them with the
+ *   limits, because a row that is filtered out is not locked. The key's comes first: when that is at its limit, the
+ *   `limit 1` leaves the organization's unlocked, for its other keys.
+ * - A counter made after the statement began is missing there. So `key_hit` checks the key's limit again. The
+ *   organization's is not checked again: the few requests under way during its first one are let through.
  */
 export function admission(client: Client, hash: IngestKeyHash, limits: IntakeLimits) {
   return client<Admission[]>`
     with found as (
       select organization_id, id, github_repo_id, environment from ingest_keys
       where key_hash = ${hash} and revoked_at is null
+      for no key update
     ),
-    key_hit as (${hit(client, "found", client`id::text`, limits.key)}),
-    organization_hit as (${hit(client, "key_hit", client`'organization'`, limits.organization)}),
+    counters as (
+      select c.* from intake_counters as c join found using (organization_id)
+      where c.scope in (found.id::text, 'organization')
+      order by c.scope = 'organization'
+      for update of c
+    ),
+    over_limit as (
+      select case c.scope when 'organization' then 'organization' else 'key' end as name from counters as c
+      where ${recent(client)} >=
+        case c.scope when 'organization' then ${limits.organization}::int else ${limits.key}::int end
+      limit 1
+    ),
+    admitted as (select organization_id, id from found where not exists (select from over_limit)),
+    key_hit as (${hit(client, "admitted", client`id::text`, client`where ${limits.key} > ${recent(client)}`)}),
+    organization_hit as (${hit(client, "key_hit", client`'organization'`)}),
     used as (
       update ingest_keys as k set last_used_at = now()
       from found join key_hit using (organization_id)
@@ -71,10 +99,7 @@ export function admission(client: Client, hash: IngestKeyHash, limits: IntakeLim
         and (k.last_used_at is null or k.last_used_at <= now() - interval '1 minute')
     )
     select organization_id as "organizationId", github_repo_id::float8 as "githubRepoId", environment,
-      case
-        when not exists (select from key_hit) then 'key'
-        when not exists (select from organization_hit) then 'organization'
-      end as refused,
+      case when not exists (select from key_hit) then coalesce((select name from over_limit), 'key') end as refused,
       ceil(60 - extract(epoch from now() - date_trunc('minute', now())))::int as "retryAfter"
     from found`;
 }
@@ -118,13 +143,13 @@ export async function createIngestKey(
   });
 }
 
-/** Newest first, the revoked ones as well. */
+/** The live keys, then the revoked ones, each newest first, so that `limit` cuts off no live key. */
 export async function listIngestKeys(handle: Handle, organizationId: OrganizationId, limit: number) {
   return handle
     .select(LISTED)
     .from(ingestKeys)
     .where(eq(ingestKeys.organizationId, organizationId))
-    .orderBy(desc(ingestKeys.createdAt), desc(ingestKeys.id))
+    .orderBy(desc(isNull(ingestKeys.revokedAt)), desc(ingestKeys.createdAt), desc(ingestKeys.id))
     .limit(limit);
 }
 
