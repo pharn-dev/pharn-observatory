@@ -73,6 +73,36 @@ export async function matchError(
   });
 }
 
+/** Which rows of landed_changes, as `change`, are the repository's. */
+const ofRepository = (organizationId: OrganizationId, githubRepoId: number) =>
+  sql`change.organization_id = ${organizationId} and change.github_repo_id = ${githubRepoId}`;
+
+/**
+ * A `with` clause that makes `chain`: the landed changes from `commitSha` back, each the one whose head is the base of
+ * the one before. A short commit is a prefix of the head. One that fits two heads names neither.
+ */
+function withChain(organizationId: OrganizationId, githubRepoId: number, commitSha: string): SQL {
+  const own = ofRepository(organizationId, githubRepoId);
+  const columns = sql`change.id, change.head_sha, change.base_sha, change.files_listed, change.files_truncated,
+    change.landed_at`;
+  return sql`with recursive start as (
+      select ${columns} from ${landedChanges} as change
+      where ${own}
+        and change.head_sha between ${commitSha.padEnd(40, "0")} and ${commitSha.padEnd(40, "f")}
+      limit 2
+    ),
+    chain as (
+      select 1 as depth, start.* from start where (select count(*) from start) = 1
+      union all
+      select chain.depth + 1, older.*
+      from chain cross join lateral (
+        select ${columns} from ${landedChanges} as change
+        where ${own} and change.head_sha = chain.base_sha
+      ) as older
+      where chain.depth < ${MAX_HISTORY}
+    )`;
+}
+
 interface History {
   readonly changes: readonly LandedChange[];
   readonly historyEnd: HistoryEnd;
@@ -89,7 +119,7 @@ interface ChainRow extends Record<string, unknown> {
   readonly has_older: boolean;
 }
 
-/** The landed changes from `commitSha` back, each the one whose head is the base of the one before. */
+/** The `chain` from `commitSha` back, with what each change did to the file of `frame`. */
 async function readHistory(
   handle: Queries,
   organizationId: OrganizationId,
@@ -97,31 +127,13 @@ async function readHistory(
   commitSha: string,
   frame: MatchedFrame,
 ): Promise<History> {
-  const ofRepository = sql`change.organization_id = ${organizationId} and change.github_repo_id = ${githubRepoId}`;
-  const columns = sql`change.id, change.head_sha, change.base_sha, change.files_listed, change.files_truncated,
-    change.landed_at`;
-  // A short commit is a prefix of the head. One that fits two heads names neither.
   const rows = await handle.execute<ChainRow>(sql`
-    with recursive start as (
-      select ${columns} from ${landedChanges} as change
-      where ${ofRepository}
-        and change.head_sha between ${commitSha.padEnd(40, "0")} and ${commitSha.padEnd(40, "f")}
-      limit 2
-    ),
-    chain as (
-      select 1 as depth, start.* from start where (select count(*) from start) = 1
-      union all
-      select chain.depth + 1, older.*
-      from chain cross join lateral (
-        select ${columns} from ${landedChanges} as change
-        where ${ofRepository} and change.head_sha = chain.base_sha
-      ) as older
-      where chain.depth < ${MAX_HISTORY}
-    )
+    ${withChain(organizationId, githubRepoId, commitSha)}
     select id, head_sha, base_sha, files_listed, files_truncated,
       exists (
         select from ${landedChanges} as change
-        where ${ofRepository} and change.landed_at < (select landed_at from chain order by depth desc limit 1)
+        where ${ofRepository(organizationId, githubRepoId)}
+          and change.landed_at < (select landed_at from chain order by depth desc limit 1)
       ) as has_older
     from chain
     order by depth`);
@@ -317,39 +329,17 @@ const NO_MATCH = {
 };
 
 /**
- * Makes pending again every error whose answer a landed change can correct, however many there are:
- *
- * - those that did not know its commit
- * - those whose walk ended at a change that follows from this one
- * - those that this change decided itself, because its record can have been completed
- *
- * Runs in the transaction that records the change, under the lock of `matchError`.
+ * Makes the errors pending again that `errorIds` selects, however many there are. Runs in the transaction that records
+ * the change, under the lock of `matchError`.
  */
-export async function takeAnswersBack(
+async function takeAnswersBack(
   handle: Pick<Handle, "update">,
   organizationId: OrganizationId,
-  { id, githubRepoId, headSha }: { readonly id: string; readonly githubRepoId: number; readonly headSha: string },
+  errorIds: SQL,
 ): Promise<void> {
-  // Every name that an error can have for the commit, so that an index finds each.
-  const names = Array.from({ length: 34 }, (_, index) => headSha.slice(0, index + 7));
-  const own = sql`error.organization_id = ${organizationId}`;
   const stale = sql`(
     select error.id from ${productionErrors} as error
-    where error.id in (
-      select error.id from ${productionErrors} as error
-      where ${own} and error.github_repo_id = ${githubRepoId} and error.match_outcome = 'commit_unknown'
-        and error.match_commit_sha in ${names}
-      union
-      select error.id from ${productionErrors} as error
-      where ${own} and error.match_change_id = ${id}
-      union
-      select error.id from ${landedChanges} as newer
-      join ${productionErrors} as error
-        on error.organization_id = newer.organization_id and error.match_change_id = newer.id
-          and error.match_outcome in ('history_gap', 'older_than_history')
-      where newer.organization_id = ${organizationId} and newer.github_repo_id = ${githubRepoId}
-        and newer.base_sha = ${headSha}
-    ) and ${own}
+    where error.organization_id = ${organizationId} and error.id in (${errorIds})
     -- In the order in which a report locks them (aggregateGroups), so that the two cannot wait for each other.
     order by error.signature
     for no key update
@@ -358,4 +348,83 @@ export async function takeAnswersBack(
     .update(productionErrors)
     .set(NO_MATCH)
     .where(and(eq(productionErrors.organizationId, organizationId), sql`${productionErrors.id} in ${stale}`));
+}
+
+interface NewChange {
+  readonly id: string;
+  readonly githubRepoId: number;
+  readonly headSha: string;
+  readonly landedAt: Date;
+}
+
+/**
+ * Takes back every answer that a new landed change can correct:
+ *
+ * - those that did not know its commit, and those of a short commit that fits its head and another one
+ * - those whose walk ended at a change that follows from this one
+ * - those whose walk ended at the oldest change until now, when this one is older. A walk that was cut gives the same
+ *   answer, but older changes are stored then. So a backfill does not take that one back with every record.
+ */
+export async function takeBackForNewChange(
+  handle: Pick<Handle, "update">,
+  organizationId: OrganizationId,
+  { id, githubRepoId, headSha, landedAt }: NewChange,
+): Promise<void> {
+  // Every name that an error can have for the commit, so that an index finds each.
+  const names = Array.from({ length: 34 }, (_, index) => headSha.slice(0, index + 7));
+  const others = sql`${ofRepository(organizationId, githubRepoId)} and change.id <> ${id}`;
+  const stale = sql`
+      select error.id from ${productionErrors} as error
+      where error.organization_id = ${organizationId} and error.github_repo_id = ${githubRepoId}
+        and error.match_commit_sha in ${names}
+        and (error.match_outcome = 'commit_unknown' or exists (
+          select from ${landedChanges} as change
+          where ${others}
+            and change.head_sha between rpad(error.match_commit_sha, 40, '0') and rpad(error.match_commit_sha, 40, 'f')
+        ))
+      union
+      select error.id from ${landedChanges} as change
+      join ${productionErrors} as error
+        on error.organization_id = change.organization_id and error.match_change_id = change.id
+          and error.match_outcome in ('history_gap', 'older_than_history')
+      where ${others} and change.base_sha = ${headSha}
+      union
+      select error.id from ${landedChanges} as change
+      join ${productionErrors} as error
+        on error.organization_id = change.organization_id and error.match_change_id = change.id
+          and error.match_outcome = 'older_than_history'
+      where ${others} and change.landed_at > ${landedAt.toISOString()}::timestamptz
+        and change.landed_at = (select min(change.landed_at) from ${landedChanges} as change where ${others})`;
+  await takeAnswersBack(handle, organizationId, stale);
+}
+
+interface CompletedChange {
+  readonly id: string;
+  readonly githubRepoId: number;
+  /** The base that the record replaced by another one, or null when it replaced none. */
+  readonly oldBase: string | null;
+}
+
+/**
+ * Takes back every answer that a second record of a landed change can correct: those that the change decided, and those
+ * that a change decided to which its old base led. The chain finds these, and not `landed_at`: the times need not have
+ * the order of the chain.
+ */
+export async function takeBackForCompletedChange(
+  handle: Pick<Handle, "update">,
+  organizationId: OrganizationId,
+  { id, githubRepoId, oldBase }: CompletedChange,
+): Promise<void> {
+  const decided = sql`
+      select error.id from ${productionErrors} as error
+      where error.organization_id = ${organizationId} and error.match_change_id = ${id}`;
+  const stale =
+    oldBase === null
+      ? decided
+      : sql`${decided}
+      union
+      (${withChain(organizationId, githubRepoId, oldBase)}
+      select error.id from chain join ${productionErrors} as error on error.match_change_id = chain.id
+      where error.organization_id = ${organizationId})`;
+  await takeAnswersBack(handle, organizationId, stale);
 }

@@ -5,7 +5,7 @@ import type { OrganizationId } from "../domain/organization-id.js";
 import type { FixPullRequest, LandedChangeRecord, RecordedFile } from "../domain/production-errors/landed-change.js";
 import type { Handle } from "./database.js";
 import { lockOrganization } from "./lock-organization.js";
-import { takeAnswersBack } from "./matches.js";
+import { takeBackForCompletedChange, takeBackForNewChange } from "./matches.js";
 import { fixPullRequests, landedChangeFiles, landedChanges } from "./schema/landed-changes.js";
 import { organizations } from "./schema/organizations.js";
 
@@ -65,7 +65,7 @@ export async function recordLandedChange(
         .insert(landedChanges)
         .values({ ...change, id, organizationId, githubRepoId, headSha, landedAt });
       await insertFiles(transaction, organizationId, id, files);
-      await takeAnswersBack(transaction, organizationId, { id, githubRepoId, headSha });
+      await takeBackForNewChange(transaction, organizationId, { id, githubRepoId, headSha, landedAt });
       return "stored";
     }
 
@@ -84,22 +84,29 @@ export async function recordLandedChange(
         change.filesTruncated,
         files.some(({ uncoveredLines }) => uncoveredLines !== null),
       ) > completeness(stored.filesListed, stored.filesTruncated, covered > 0);
-    const known = {
+    // Facts of two pull requests are never mixed.
+    const samePullRequest = (stored.pullRequestNumber ?? change.pullRequestNumber) === change.pullRequestNumber;
+    const readByMatches = {
       // The list says what changed since the base, so the two stay together.
       baseSha: betterFiles ? (change.baseSha ?? stored.baseSha) : (stored.baseSha ?? change.baseSha),
       filesListed: betterFiles ? change.filesListed : stored.filesListed,
       filesTruncated: betterFiles ? change.filesTruncated : stored.filesTruncated,
-      verdict: stored.verdict ?? change.verdict,
-      agentHint: stored.agentHint ?? change.agentHint,
-      // Facts of two pull requests are never mixed.
-      ...((stored.pullRequestNumber ?? change.pullRequestNumber) === change.pullRequestNumber && {
+      ...(samePullRequest && {
         pullRequestNumber: change.pullRequestNumber,
         mergedAt: stored.mergedAt ?? change.mergedAt,
         authorKind: stored.authorKind ?? change.authorKind,
+      }),
+    };
+    const known = {
+      ...readByMatches,
+      verdict: stored.verdict ?? change.verdict,
+      agentHint: stored.agentHint ?? change.agentHint,
+      ...(samePullRequest && {
         incidentIds: stored.incidentIds.length > 0 ? stored.incidentIds : change.incidentIds,
       }),
     };
-    if (!betterFiles && isDeepStrictEqual({ ...stored, ...known }, stored)) return "unchanged";
+    const correctsAnswers = betterFiles || !isDeepStrictEqual({ ...stored, ...readByMatches }, stored);
+    if (!correctsAnswers && isDeepStrictEqual({ ...stored, ...known }, stored)) return "unchanged";
 
     await transaction
       .update(landedChanges)
@@ -109,7 +116,11 @@ export async function recordLandedChange(
       await transaction.delete(landedChangeFiles).where(ofChange);
       await insertFiles(transaction, organizationId, id, files);
     }
-    await takeAnswersBack(transaction, organizationId, { id, githubRepoId, headSha });
+    // Not for a verdict, a hint or incidents: the answers would be pending for nothing.
+    if (correctsAnswers) {
+      const oldBase = known.baseSha === stored.baseSha ? null : stored.baseSha;
+      await takeBackForCompletedChange(transaction, organizationId, { id, githubRepoId, oldBase });
+    }
     return "completed";
   });
 }

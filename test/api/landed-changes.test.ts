@@ -161,12 +161,18 @@ describe.skipIf(NO_DATABASE)("landed changes", () => {
   const match = (ids: string[], organization = "org_a", signal = new AbortController().signal) =>
     api.database.forOrganization(toOrganizationId(organization)).matchErrors(ids, signal);
 
+  interface Statement {
+    readonly query: string;
+    readonly params: unknown[];
+  }
+
   /** Drizzle on a connection of its own, because it changes how its client reads times. */
-  async function withDrizzle(use: (handle: PostgresJsDatabase, statements: string[]) => Promise<void>): Promise<void> {
+  async function withDrizzle(use: (handle: PostgresJsDatabase, statements: Statement[]) => Promise<void>) {
     const client = postgres(api.testDatabase.url, { max: 1 });
-    const statements: string[] = [];
+    const statements: Statement[] = [];
     try {
-      await use(drizzle(client, { logger: { logQuery: (query) => statements.push(query) } }), statements);
+      const logger = { logQuery: (query: string, params: unknown[]) => statements.push({ query, params }) };
+      await use(drizzle(client, { logger }), statements);
     } finally {
       await client.end();
     }
@@ -336,6 +342,74 @@ describe.skipIf(NO_DATABASE)("landed changes", () => {
       });
     });
 
+    it("with the newest change that touched a path, also by its older name, within the organization", async () => {
+      const math: FileBody = {
+        path: "src/math.js",
+        addedLines: [
+          [4, 9],
+          [20, 20],
+        ],
+        hunks: [[3, 2, 3, 8]],
+      };
+      const files: FileBody[][] = [
+        [{ path: "src/a.ts", addedLines: [[1, 9]] }],
+        [math, { path: "src/b.ts", oldPath: "src/a.ts", status: "renamed" }, { path: "logo.png", status: "added" }],
+        [math],
+      ];
+      const [first = "", older = "", newer = ""] = await sendChain(3, (index) => files[index] ?? []);
+      // The other organization has the same repository and commit, and there the commit touched the other file.
+      const foreign = { ...landedAt(2), ...listing({ path: "src/b.ts", addedLines: [[5, 5]] }) };
+      await send(landed(newer, older, foreign), "org_b");
+
+      const answerFor = (path: string, commit: string, organization = "org_a") =>
+        matched({ commits: [commit], frames: [{ ...FRAME, path, line: 5 }], organization });
+      expect(await answerFor("src/math.js", newer)).toMatchObject({ outcome: "matched", landed: newer });
+      expect(await answerFor("src/math.js", older)).toMatchObject({ outcome: "matched", landed: older });
+      expect(await answerFor("src/b.ts", newer)).toMatchObject({ outcome: "matched", landed: first, path: "src/b.ts" });
+      expect(await answerFor("src/b.ts", newer, "org_b")).toMatchObject({ outcome: "matched", landed: newer });
+      expect(await answerFor("src/math.js", newer, "org_b")).toMatchObject({ outcome: "older_than_history" });
+    });
+
+    it("with the files read by their primary key", { timeout: 30_000 }, async () => {
+      const { client } = api.testDatabase;
+      // With few rows any index costs the same. These make it expensive to read all files of the organization.
+      const many = Array.from({ length: 3000 }, (_, index) => ({ path: `src/${String(index)}.ts` }));
+      await send(landed(sha(), null, listing(...many)));
+      const heads = await sendChain(3, () => [{ path: "src/other.ts", addedLines: [[1, 1]] }]);
+      await client`analyze landed_change_files`;
+      const id = await addError({ commits: [heads.at(-1) ?? ""] });
+      await withDrizzle(async (handle, statements) => {
+        expect(await matchError(handle, toOrganizationId("org_a"), id)).toBe("older_than_history");
+        // The one of readFiles. Only an answer of `matched` has a second one, for the coverage.
+        const reads = statements.filter(({ query }) => query.includes('"landed_change_files"'));
+        expect(reads).toHaveLength(1);
+        const plan = await client.begin(async (transaction) => {
+          await transaction`set local enable_seqscan = off`;
+          const rows = await transaction.unsafe(`explain ${reads[0]?.query ?? ""}`, reads[0]?.params as string[]);
+          return rows.map((row) => String(row["QUERY PLAN"])).join("\n");
+        });
+        // Once for the older names of the file, and once for what the changes did to it.
+        expect(plan.match(/landed_change_files_pk/g)).toHaveLength(2);
+        expect(plan).not.toContain("Seq Scan on landed_change_files");
+      });
+    });
+
+    it("no longer by a short commit once a second head starts with it", async () => {
+      const [first, second] = ["abcdef0".padEnd(40, "0"), "abcdef0".padEnd(40, "1")] as const;
+      await send(landed(first, null, listing(ADDS_THE_LINE)));
+      const short = await addError({ commits: ["abcdef0"] });
+      const longer = await addError({ commits: [first.slice(0, 8)] });
+      const full = await addError({ commits: [first] });
+      await match([short, longer, full]);
+      const before = [await stored(longer), await stored(full)];
+      const byTheFirst = { outcome: "matched", landed: first };
+      expect([await stored(short), ...before]).toMatchObject([byTheFirst, byTheFirst, byTheFirst]);
+
+      await send(landed(second, first, landedAt(2)));
+      expect(await stored(short)).toMatchObject({ outcome: "commit_unknown", landed: null, decided: null });
+      expect([await stored(longer), await stored(full)]).toEqual(before);
+    });
+
     it("again when the change of its commit arrives, by the full commit and by a short one", async () => {
       const [h1, h2] = [sha(), sha()];
       await send(landed(h1, null, { ...landedAt(1), ...listing(ADDS_THE_LINE) }));
@@ -379,6 +453,18 @@ describe.skipIf(NO_DATABASE)("landed changes", () => {
       await api.testDatabase.client`delete from landed_changes`;
       expect(await api.testDatabase.client`select from landed_change_files`).toHaveLength(0);
       expect(await stored(id)).toMatchObject({ outcome: "matched", landed: head, decided: null });
+    });
+
+    it("and keep the answer of a short commit when its change comes again after the purge", async () => {
+      const head = sha();
+      await send(landed(head, null, listing(ADDS_THE_LINE)));
+      const id = await addError({ commits: [head.slice(0, 7)] });
+      await match([id]);
+      await api.testDatabase.client`delete from landed_changes`;
+      const before = await stored(id);
+      expect(before).toMatchObject({ outcome: "matched", landed: head });
+      expect(await send(landed(head, null, { changes: null }))).toBe("stored");
+      expect(await stored(id)).toEqual(before);
     });
   });
 
@@ -506,6 +592,25 @@ describe.skipIf(NO_DATABASE)("landed changes", () => {
       expect(await stored(id)).toMatchObject({ outcome: "matched", pullRequest: 7, author: "agent", uncovered: true });
     });
 
+    it("without taking an answer back for what no match reads", async () => {
+      const head = sha();
+      const pullRequest = { number: 7, mergedAt: at(1).toISOString(), authorKind: "human", incidentIds: [] };
+      await send(landed(head, null, { ...listing(ADDS_THE_LINE), pullRequest }));
+      const id = await addError({ commits: [head] });
+      await match([id]);
+      const before = await stored(id);
+      expect(before).toMatchObject({ outcome: "matched", pullRequest: 7 });
+
+      const named = { ...pullRequest, incidentIds: ["inc_1"] };
+      const more = { changes: null, verdict: "pass", agentHint: "claude-code", pullRequest: named };
+      expect(await send(landed(head, null, more))).toBe("completed");
+      expect(await changes()).toMatchObject([
+        { verdict: "pass", agent_hint: "claude-code", incident_ids: ["inc_1"], files_listed: true },
+      ]);
+      // With the time of the match, which a new match would change.
+      expect(await stored(id)).toEqual(before);
+    });
+
     it("with the base that its list of files was made from", async () => {
       const [head, older, newer] = [sha(), sha(), sha()];
       const base = async () => (await changes())[0]?.base_sha as unknown;
@@ -563,8 +668,53 @@ describe.skipIf(NO_DATABASE)("landed changes", () => {
       outcomes.push((await stored(id))?.outcome);
     }
     expect(outcomes.slice(0, 2)).toEqual(["older_than_history", "older_than_history"]);
+    expect(outcomes[2]).toBe("history_gap");
     expect(outcomes[3]).toBe("matched");
     expect(await stored(id)).toMatchObject({ landed: heads[0] });
+  });
+
+  it("turn older_than_history into history_gap when an older one arrives, and only then", async () => {
+    const oldest = sha();
+    await send(landed(oldest, sha(), landedAt(5)));
+    const id = await addError({ commits: [oldest] });
+    await match([id]);
+    const before = await stored(id);
+    expect(before).toMatchObject({ outcome: "older_than_history", decided: oldest });
+
+    for (const hours of [5, 9]) await send(landed(sha(), null, landedAt(hours)));
+    await send(landed(sha(), null, { ...landedAt(4), githubRepoId: 778 }));
+    await send(landed(sha(), null, landedAt(4)), "org_b");
+    expect(await stored(id)).toEqual(before);
+    await send(landed(sha(), null, landedAt(4)));
+    expect(await stored(id)).toMatchObject({ outcome: "history_gap", decided: oldest });
+  });
+
+  it("leave the answer of a walk that was cut as it is when they are older", { timeout: 60_000 }, async () => {
+    const heads = await sendChain(MAX_HISTORY + 1);
+    const id = await addError({ commits: [heads.at(-1) ?? ""] });
+    await match([id]);
+    const before = await stored(id);
+    expect(before).toMatchObject({ outcome: "older_than_history", decided: heads[1] });
+    await send(landed(sha(), null, landedAt(-1)));
+    expect(await stored(id)).toEqual(before);
+  });
+
+  it("correct every answer that they led to when a better list comes with another base", async () => {
+    const [adds, oldBase, newBase, change, newest] = [sha(), sha(), sha(), sha(), sha()];
+    // The times do not have the order of the chain: its oldest change has the latest one.
+    await send(landed(adds, null, { ...landedAt(9), ...listing(ADDS_THE_LINE) }));
+    await send(landed(oldBase, adds, landedAt(1)));
+    const touches = listing({ path: "src/charge.ts", addedLines: [[1, 2]] });
+    await send(landed(newBase, oldBase, { ...landedAt(2), ...touches }));
+    await send(landed(change, oldBase, landedAt(3)));
+    await send(landed(newest, change, landedAt(4)));
+    const id = await addError({ commits: [newest] });
+    await match([id]);
+    expect(await stored(id)).toMatchObject({ outcome: "matched", landed: adds });
+
+    const covered = listing({ path: "src/other.ts", uncoveredLines: [1] });
+    expect(await send(landed(change, newBase, { ...landedAt(3), ...covered }))).toBe("completed");
+    expect(await stored(id)).toMatchObject({ outcome: "file_changed_later", decided: newBase });
   });
 
   it("match at most 100 errors for one record, and the rest with the next one", { timeout: 30_000 }, async () => {

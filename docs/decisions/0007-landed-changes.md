@@ -80,15 +80,18 @@ A file has these fields. The last three may be left out:
 
 A change is stored once for its organization, repository and head. A second record only adds what the first did not know, so the order in which records arrive does not matter:
 
-- The better list of files stays, together with its base: one that exists, then one that is not cut, then one with coverage.
+- The better list of files stays, together with its base: one that exists, then one that is not cut, then one with coverage. Of two that are equally good, the first stays.
 - A fact that is missing is filled in, and one that is there stays. Facts of two pull requests are never mixed.
+- No match reads the verdict, the hint or the incident ids. A record that adds only those takes back no answer.
 
 ## Decision: when an error is matched
 
 1. **After a report,** in the same process, once Phargus has its answer: the errors of the report that have no match, run on another commit, or have an answer that is an hour old and may be corrected. One at a time, for at most 5 seconds after the answer.
 2. **With a landed change,** before the answer: at most 100 errors of the repository that have no match, the ones seen last first, for at most 5 seconds.
-3. **A landed change first takes back** each answer that it can correct, however many there are, and those errors are `pending` again: the ones that did not know its commit, the ones whose walk ended where it continues, and the ones it decided itself. What step 2 does not reach stays `pending` until the next change or report.
-4. A walk reads at most 200 landed changes, and follows a file through at most 10 older names.
+3. **A landed change first takes back** each answer that it can correct, however many there are, and those errors are `pending` again. What step 2 does not reach stays `pending` until the next change or report.
+   - **A new change** takes back the answers that did not know its commit, the ones whose walk ended where it continues, the ones whose walk ended at the oldest change until now when it landed before that one, and the ones of a short commit that now fits two heads.
+   - **A second record** takes back the answers that its change decided, but only when it changes what a match reads: the base, the list of files or the pull request. When it replaces a known base, it also takes back the answers that a change decided to which the old base led.
+4. A walk reads at most 200 landed changes, and follows a file through at most 10 older names. A short commit that fits two heads names neither.
 5. A match and the recording of a landed change lock the organization's row. So a match either sees the change, or its answer is taken back.
 6. A match that fails is one log line, `match failed`. It changes no answer: a landed change that is stored gets 200.
 

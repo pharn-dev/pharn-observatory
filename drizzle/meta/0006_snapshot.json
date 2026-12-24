@@ -1,5 +1,5 @@
 {
-  "id": "8a7c169d-77ca-4f32-84cd-01affe3fb876",
+  "id": "2b04cf29-51e1-4273-a3f8-4bb9f08be85d",
   "prevId": "fe2fb394-09b0-4c19-b0b6-272c22194677",
   "version": "7",
   "dialect": "postgresql",
@@ -1085,8 +1085,8 @@
           "method": "btree",
           "with": {}
         },
-        "production_errors_commit_unknown_idx": {
-          "name": "production_errors_commit_unknown_idx",
+        "production_errors_match_commit_sha_idx": {
+          "name": "production_errors_match_commit_sha_idx",
           "columns": [
             {
               "expression": "organization_id",
@@ -1108,7 +1108,6 @@
             }
           ],
           "isUnique": false,
-          "where": "\"production_errors\".\"match_outcome\" = 'commit_unknown'",
           "concurrently": false,
           "method": "btree",
           "with": {}

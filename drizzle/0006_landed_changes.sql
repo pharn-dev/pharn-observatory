@@ -60,6 +60,6 @@ CREATE INDEX "landed_changes_organization_id_idx" ON "landed_changes" USING btre
 CREATE UNIQUE INDEX "landed_changes_head_sha_unique" ON "landed_changes" USING btree ("organization_id","github_repo_id","head_sha");--> statement-breakpoint
 CREATE INDEX "landed_changes_base_sha_idx" ON "landed_changes" USING btree ("organization_id","github_repo_id","base_sha");--> statement-breakpoint
 CREATE INDEX "landed_changes_landed_at_idx" ON "landed_changes" USING btree ("organization_id","landed_at");--> statement-breakpoint
-CREATE INDEX "production_errors_commit_unknown_idx" ON "production_errors" USING btree ("organization_id","github_repo_id","match_commit_sha") WHERE "production_errors"."match_outcome" = 'commit_unknown';--> statement-breakpoint
+CREATE INDEX "production_errors_match_commit_sha_idx" ON "production_errors" USING btree ("organization_id","github_repo_id","match_commit_sha");--> statement-breakpoint
 CREATE INDEX "production_errors_pending_idx" ON "production_errors" USING btree ("organization_id","github_repo_id") WHERE "production_errors"."match_outcome" is null;--> statement-breakpoint
 CREATE INDEX "production_errors_match_change_id_idx" ON "production_errors" USING btree ("organization_id","match_change_id") WHERE "production_errors"."match_change_id" is not null;

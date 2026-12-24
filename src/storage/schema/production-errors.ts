@@ -82,9 +82,7 @@ export const productionErrors = tenantTable(
     // The purge finds an organization's old rows by it.
     index("production_errors_last_seen_at_idx").on(table.organizationId, table.lastSeenAt),
     // A landed change finds by these the answers that it can correct, and then the errors that have none.
-    index("production_errors_commit_unknown_idx")
-      .on(table.organizationId, table.githubRepoId, table.matchCommitSha)
-      .where(sql`${table.matchOutcome} = 'commit_unknown'`),
+    index("production_errors_match_commit_sha_idx").on(table.organizationId, table.githubRepoId, table.matchCommitSha),
     index("production_errors_pending_idx")
       .on(table.organizationId, table.githubRepoId)
       .where(sql`${table.matchOutcome} is null`),
