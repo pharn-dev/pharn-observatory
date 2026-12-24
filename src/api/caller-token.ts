@@ -23,7 +23,20 @@ const TOKEN = {
   clockTolerance: 10,
 } satisfies JWTVerifyOptions;
 
-const CLAIMS = z.object({ sub: z.string().min(1), org_id: z.string(), permissions: z.array(z.string()) });
+const CLAIMS = z.object({
+  // jose also takes a list that holds the audience.
+  aud: z.literal(TOKEN.audience),
+  sub: z.string().min(1),
+  org_id: z.string().transform((value, context) => {
+    try {
+      return toOrganizationId(value);
+    } catch {
+      context.addIssue("not an organization id");
+      return z.NEVER;
+    }
+  }),
+  permissions: z.array(z.string()),
+});
 
 /** In milliseconds. An unknown key id fetches the key set again, but not within the cooldown of the last fetch. */
 const KEY_SET = { timeoutDuration: 3000, cacheMaxAge: 600_000, cooldownDuration: 30_000 };
@@ -63,8 +76,11 @@ export function createCallerVerifier(issuer: string, jwksUrl: string): VerifyCal
   return async (token) => {
     try {
       const { payload } = await jwtVerify(token, findKey, { ...TOKEN, issuer });
-      const claims = CLAIMS.parse(payload);
-      return { organizationId: toOrganizationId(claims.org_id), permissions: new Set(claims.permissions) };
+      const claims = CLAIMS.safeParse(payload);
+      // The name of the first claim that fails, as in CLAIMS: never its value.
+      if (!claims.success) throw new Refusal(401, { code: String(claims.error.issues[0]?.path[0]) });
+      const { org_id: organizationId, permissions } = claims.data;
+      return { organizationId, permissions: new Set(permissions) };
     } catch (error) {
       if (error instanceof Refusal) throw error;
       // The claim's name is one of those checked above, never text of the token.

@@ -48,6 +48,14 @@ describe("the description of an error", () => {
     expect(describeError(ring)).toEqual({ error: "TypeError", code: undefined });
   });
 
+  it("has the nearest code above the innermost cause when that one has none", () => {
+    // The code of a DOMException is a number.
+    const timeout = new DOMException("secret", "TimeoutError");
+    const jose = Object.assign(new Error("request timed out", { cause: timeout }), { code: "ERR_JWKS_TIMEOUT" });
+    const error = Object.assign(new Error("refused", { cause: jose }), { code: "OUTER" });
+    expect(describeError(error)).toEqual({ error: "TimeoutError", code: "ERR_JWKS_TIMEOUT" });
+  });
+
   it("leaves out a name or code that is not one word", () => {
     const error = Object.assign(new TypeError("x"), { name: "user 42 failed", code: 23 });
     expect(describeError(error)).toEqual({ error: undefined, code: undefined });

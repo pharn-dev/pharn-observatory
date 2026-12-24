@@ -22,7 +22,7 @@ pharn-api sends it as `Authorization: Bearer <token>`.
 | Claim         | Value                                                                                           |
 | ------------- | ----------------------------------------------------------------------------------------------- |
 | `iss`         | Exactly the string in `CALLER_ISSUER`; a trailing slash counts                                  |
-| `aud`         | `observatory`                                                                                   |
+| `aud`         | `observatory`, as one string: a list is refused, even one that holds it                         |
 | `sub`         | The acting user's id. Required, then dropped: no handler sees it, and nothing stores or logs it |
 | `org_id`      | One organization id: 1 to 64 letters, digits, `_` and `-`                                       |
 | `permissions` | A list of names, which may be empty: that user's observatory permissions in that organization   |
@@ -60,11 +60,11 @@ await new SignJWT({ org_id: organizationId, permissions })
 | 403    | `{ "error": "forbidden" }`    | A valid token without the permission, or for another organization |
 | 503    | `{ "error": "unavailable" }`  | The key set cannot be read, so the token may be fine: try again   |
 
-The body never says more. The log line of the request has a code for the reason, and nothing from the token.
+The body never says more. The log line of the request has a code for the reason, and nothing from the token. For a wrong claim the code is the claim's name.
 
 ## Decision: development
 
-`pnpm dev` and the tests run an issuer of their own (`dev/issuer.ts`). Its key is random, new at each start, and never leaves the process, so no key is in the repository. It serves plain `http://`, which the service accepts only with `NODE_ENV=development`. Without `NODE_ENV` the production rules hold, and the service does not start with an `http://` issuer or key set.
+`pnpm dev` and the tests run an issuer of their own (`dev/issuer.ts`). Its key is random, new at each start, and never leaves the process, so no key is in the repository. It signs with the string in `CALLER_ISSUER` and serves plain `http://`. The service accepts that only with `NODE_ENV=development`, and only on `127.0.0.1`, `localhost` or `[::1]`: on a network, keys in clear text could be replaced on the way. Without `NODE_ENV` the production rules hold, and the service does not start with an `http://` issuer or key set.
 
 ## Reasons
 

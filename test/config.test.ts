@@ -44,13 +44,37 @@ describe("the configuration", () => {
     expect(readConfig({ ...REQUIRED, ...env })).toHaveProperty("problems.length", 1);
   });
 
+  it.each([
+    "http://127.0.0.1:4101",
+    "http://localhost:4101/",
+    "HTTP://LOCALHOST",
+    "http://[::1]:4101",
+    "https://pharn-api.example",
+  ])("takes %s in development", (url) => {
+    const env = { ...REQUIRED, NODE_ENV: "development", CALLER_ISSUER: url, CALLER_JWKS_URL: url };
+    expect(readConfig(env)).toMatchObject({ config: { CALLER_ISSUER: url, CALLER_JWKS_URL: url } });
+  });
+
+  it.each([
+    "http://pharn-api.example",
+    "http://127.0.0.1.pharn-api.example",
+    "http://localhost.pharn-api.example",
+    "http://localhost@pharn-api.example",
+    "http://pharn-api.example#@localhost",
+    "http://192.168.0.10:4101",
+    "http://0.0.0.0:4101",
+  ])("refuses %s even in development, because the keys would cross the network in clear text", (url) => {
+    const env = { ...REQUIRED, NODE_ENV: "development", CALLER_ISSUER: url, CALLER_JWKS_URL: url };
+    expect(readConfig(env)).toHaveProperty("problems.length", 2);
+  });
+
   it("has every variable in .env.example, with values that work", () => {
     expect(Object.keys(example).sort()).toEqual(Object.keys(VARIABLES.shape).sort());
     expect(readConfig(example)).toHaveProperty("config");
   });
 
   it.each(["production", "", undefined])("refuses the local token issuer when NODE_ENV is %j", (NODE_ENV) => {
-    const rule = "It must be an https:// URL, or http:// with NODE_ENV=development.";
+    const rule = "It must be an https:// URL, or http:// on 127.0.0.1, localhost or [::1] with NODE_ENV=development.";
     expect(readConfig({ ...example, NODE_ENV })).toEqual({
       problems: [`CALLER_ISSUER is not valid. ${rule}`, `CALLER_JWKS_URL is not valid. ${rule}`],
     });

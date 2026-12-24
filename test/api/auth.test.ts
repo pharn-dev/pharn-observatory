@@ -40,6 +40,7 @@ const lastLine = () => JSON.parse(api.lines.at(-1) ?? "") as Record<string, unkn
 describe("the auth declaration of a route", () => {
   const ok = () => new Response("ok");
   const pass: MiddlewareHandler = (_c, next) => next();
+  const nestedWithOnError = () => new Hono().get("/y", publicRoute, ok).onError(ok);
 
   it.each<[string, (app: Hono) => unknown]>([
     ["none", (app) => app.get("/x", ok)],
@@ -49,6 +50,8 @@ describe("the auth declaration of a route", () => {
     ["none, on a middleware", (app) => app.use("/x/*", pass)],
     ["none, beside a declared method", (app) => app.get("/x", publicRoute, ok).post("/x", ok)],
     ["none, under a declared middleware", (app) => app.use("/x/*", callerToken as MiddlewareHandler).get("/x/y", ok)],
+    // Hono wraps its handlers, and its handler would answer a refusal in place of the app's.
+    ["hidden, in a nested app with its own error handler", (app) => app.route("/x", nestedWithOnError())],
     ["not first", (app) => app.get("/x", pass, publicRoute, ok)],
     ["two", (app) => app.get("/x", callerToken, publicRoute, ok)],
   ])("is refused: %s", (_name, register) => {
