@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { tablesWithoutOrganization } from "./support/catalog.js";
+import { allTables, tableGrants, tablesWithoutOrganization } from "./support/catalog.js";
 import { ddlToAdd } from "./support/schema-ddl.js";
 import { createTestDatabase, NO_DATABASE, SETUP_TIMEOUT, type TestDatabase } from "./support/test-database.js";
 import { testNotes } from "./support/test-notes.js";
@@ -11,7 +11,6 @@ const NOT_TENANT_TABLES = [
 ];
 
 const API_ROLES = ["anon", "authenticated", "service_role"];
-const PRIVILEGES = ["select", "insert", "update", "delete", "truncate", "references", "trigger", "maintain"];
 
 describe.skipIf(NO_DATABASE)("table conventions", () => {
   let database: TestDatabase;
@@ -50,20 +49,39 @@ describe.skipIf(NO_DATABASE)("table conventions", () => {
   });
 
   it("switch on row level security, with no policy, for every table", async () => {
-    const open = await database.client`
-      select relname from pg_class
-      where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relrowsecurity`;
+    const open = (await allTables(database.client)).filter(({ rls, extension }) => !rls && !extension);
     expect(open).toHaveLength(0);
     expect(await database.client`select policyname from pg_policies where schemaname = 'public'`).toHaveLength(0);
   });
 
   it("grant Supabase's API roles nothing on any table", async () => {
-    const granted = await database.client`
-      select r.role, c.relname, p.privilege
-      from pg_class c, unnest(${API_ROLES}::text[]) as r(role), unnest(${PRIVILEGES}::text[]) as p(privilege)
-      where c.relnamespace in ('public'::regnamespace, 'drizzle'::regnamespace) and c.relkind in ('r', 'p')
-        and has_table_privilege(r.role, c.oid, p.privilege)`;
+    const granted = await tableGrants(database.client, API_ROLES);
     expect([...granted]).toEqual([]);
+  });
+
+  it("report a grant on a table or a view in any schema, even one the role may not use", async () => {
+    const { client } = database;
+    await client.unsafe("begin");
+    try {
+      await client.unsafe(`
+        create schema later;
+        create table later.bad_table (id int);
+        create table later.bad_partitioned (id int) partition by range (id);
+        create view later.bad_view as select id from public.organizations;
+        create materialized view later.bad_materialized as select id from public.organizations;
+        grant select on all tables in schema later to service_role;
+        grant select on later.bad_view to anon;`);
+      const granted = await tableGrants(client, API_ROLES);
+      expect([...granted]).toEqual([
+        { role: "anon", name: "later.bad_view", privilege: "select" },
+        { role: "service_role", name: "later.bad_materialized", privilege: "select" },
+        { role: "service_role", name: "later.bad_partitioned", privilege: "select" },
+        { role: "service_role", name: "later.bad_table", privilege: "select" },
+        { role: "service_role", name: "later.bad_view", privilege: "select" },
+      ]);
+    } finally {
+      await client.unsafe("rollback");
+    }
   });
 
   it("grant Supabase's API roles nothing on a new function", async () => {

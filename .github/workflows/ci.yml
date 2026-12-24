@@ -1,6 +1,6 @@
 name: ci
 
-# The `name:` of each job is what the `main` ruleset lists in `required_status_checks`
+# The `name:` of each job that runs on pull requests is what the `main` ruleset lists in `required_status_checks`
 # (.github/rulesets/main.json): renaming one blocks every PR until the ruleset is edited to match.
 on:
   push:
@@ -86,3 +86,45 @@ jobs:
           # The pull request is the gate. On main there is no accept label to read, so a finding a
           # reviewer signed off would fail again: a push only reports.
           fail-on-verdict: ${{ github.event_name != 'push' }}
+
+  # Never runs on a pull request, so it must not become a required check. README.md, Hosted development database, has
+  # the set-up.
+  migrate-dev:
+    name: Migrate the hosted development database
+    needs: [check, test]
+    # The branch as well, although `on.push` names only main: a branch added there must not get the secrets.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: dev # holds the secrets; README.md has the owner step that lets only main use them
+    # One migration at a time, never cancelled midway. By default a newer run would replace a waiting one: max keeps it.
+    concurrency:
+      group: migrate-dev
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The only step that gets the secrets: the install and the build run without them.
+      - name: Apply the migrations and print their state
+        env:
+          DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+          # Secrets as well, because the log shows the value of a variable.
+          DEV_PROJECT_REF: ${{ secrets.DEV_PROJECT_REF }}
+          PHARN_APP_PROJECT_REFS: ${{ secrets.PHARN_APP_PROJECT_REFS }}
+        run: |
+          # Delete this block once the project exists: without a URL the command itself fails.
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice title=No hosted development database yet::DEV_DATABASE_URL is not set, so nothing was migrated. The owner steps are in README.md."
+            exit 0
+          fi
+          node dist/storage/bin/migrations.js apply
+          # Fails unless the database has exactly the migrations of this commit.
+          node dist/storage/bin/migrations.js status

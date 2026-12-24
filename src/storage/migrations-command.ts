@@ -25,11 +25,12 @@ export async function runMigrationsCommand(
   args: readonly string[],
   url: string | undefined,
   print: Print,
+  env?: NodeJS.ProcessEnv,
 ): Promise<number> {
   const command = args.length === 1 ? COMMANDS.get(args[0] ?? "") : undefined;
   if (command === undefined) {
     print("Usage: migrations <apply|status>");
     return 2;
   }
-  return runOnDatabase(url, print, (databaseUrl) => command(databaseUrl, print));
+  return runOnDatabase(url, print, (databaseUrl) => command(databaseUrl, print), env);
 }

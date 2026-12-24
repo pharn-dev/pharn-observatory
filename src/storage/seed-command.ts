@@ -7,8 +7,8 @@ const ORGANIZATION = "org_test";
 const PROJECT = "project_test";
 
 /** Runs `pnpm db:seed`: one organization with one project, both made up. A second run changes nothing. */
-export async function runSeedCommand(url: string | undefined, print: Print): Promise<number> {
-  return runOnDatabase(url, print, async (databaseUrl) => {
+export async function runSeedCommand(url: string | undefined, print: Print, env?: NodeJS.ProcessEnv): Promise<number> {
+  const seed = async (databaseUrl: string) => {
     const database = new Database(databaseUrl);
     try {
       const organization = database.forOrganization(toOrganizationId(ORGANIZATION));
@@ -19,5 +19,6 @@ export async function runSeedCommand(url: string | undefined, print: Print): Pro
     }
     print(`The database has the organization ${ORGANIZATION} with the project ${PROJECT}.`);
     return 0;
-  });
+  };
+  return runOnDatabase(url, print, seed, env);
 }
