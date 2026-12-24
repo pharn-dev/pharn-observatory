@@ -50,6 +50,7 @@ One record is one push to the default branch. Every field is required, and one t
 | `agentHint`    | The agent that run named: 1 to 64 letters, digits, `_`, `.` and `-`, or `null`                           |
 | `changes`      | `{ "files": [...], "truncated": false }` with at most 3000 files, or `null` when the run listed no files |
 
+- **A time** (`landedAt`, `mergedAt`, and `openedAt` below) is ISO 8601 with a time zone, from 1970 to 9999 in UTC.
 - **`authorKind`** is `agent`, `human` or `null`.
 - **`incidentIds`** has what the `Pharn-Incident` trailers name: at most 10, each 1 to 64 letters, digits, `_` and `-`. It may be empty.
 - **`truncated`** says that files are missing from the list. The match then says `list_truncated` in place of a wrong answer.
@@ -66,7 +67,7 @@ A file has these fields. The last three may be left out:
 | `linesTruncated` | `true` when ranges or hunks are missing                                                |
 | `uncoveredLines` | The lines that no test ran. Left out when there is no coverage for the file, never cut |
 
-- **A path** is refused when it is absolute, has a drive or is a URL, or has a segment that is empty, `.` or `..`. The sender leaves out a file whose path does not fit, and sets `truncated`.
+- **A path** is refused when it starts with a slash or a backslash, when its first folder ends in a colon, as a drive or a scheme does (`C:\`, `file:/`), or when it has a segment that is empty, `.` or `..`. The sender leaves out a file whose path does not fit, and sets `truncated`.
 - **Nothing else is taken:** no line of a file or a diff, no title, no author and no coverage file.
 
 ## Decision: an open fix pull request

@@ -55,6 +55,7 @@ describe("a body that is not a landed change", () => {
     ["is empty", "NOT_JSON", ""],
     ["has a field outside the schema", "UNKNOWN_FIELD", { ...change(), diff: "+ const secret = 1" }],
     ["names an organization", "UNKNOWN_FIELD", { ...change(), organizationId: "org_b" }],
+    ["landed in a year that Postgres cannot store", "LANDED_AT", { ...change(), landedAt: "0000-01-01T00:00:00Z" }],
     ["has text in place of lines", "CHANGES_FILES_ADDED_LINES", withFile({ addedLines: ["const secret = 1"] })],
   ])("gets 400 when it %s, and the log says which field", async (_name, code, body) => {
     expect(await answer(await post(api, body))).toEqual([400, { error: "bad_request" }]);
@@ -72,6 +73,12 @@ describe("a body that is not a landed change", () => {
     const event = { githubRepoId: 777, number: 7, openedAt: at(1).toISOString(), incidentIds: [] };
     expect(await answer(await post(api, event, { path: FIX_PATH }))).toEqual([400, { error: "bad_request" }]);
     expect(lastLine(api)).toMatchObject({ route: FIX_PATH, code: "INCIDENT_IDS" });
+  });
+
+  it("gets 400 as a fix pull request that was opened in a year that Postgres cannot store", async () => {
+    const event = { githubRepoId: 777, number: 7, openedAt: "9999-12-31T23:59:59-23:59", incidentIds: ["inc_1"] };
+    expect(await answer(await post(api, event, { path: FIX_PATH }))).toEqual([400, { error: "bad_request" }]);
+    expect(lastLine(api)).toMatchObject({ route: FIX_PATH, code: "OPENED_AT" });
   });
 
   it.each([

@@ -20,13 +20,17 @@ const MAX_INTEGER = 2_147_483_647;
 /** An entry of a Postgres index holds about 2700 bytes, and the path is a part of one. */
 const MAX_PATH_BYTES = 1024;
 
-/** A root, a drive, a NUL, or a segment that is empty, `.` or `..`. A URL has an empty one. */
-const NOT_IN_REPOSITORY = /^(?:[\\/]|[A-Za-z]:[\\/])|\0|(?:^|\/)\.{0,2}(?:\/|$)/;
+/** A root, also after a drive or a scheme (`C:\`, `file:/`), a NUL, or a segment that is empty, `.` or `..`. */
+const NOT_IN_REPOSITORY = /^(?:[^\\/]*:)?[\\/]|\0|(?:^|\/)\.{0,2}(?:\/|$)/;
 
 const line = z.int().min(1).max(MAX_INTEGER);
 const count = z.int().min(0).max(MAX_INTEGER);
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
-const time = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
+/** Postgres cannot store every year that `Date` can. Checked in UTC, because an offset can change the year. */
+const time = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value))
+  .refine((date) => date.getUTCFullYear() >= 1970 && date.getUTCFullYear() <= 9999);
 const githubRepoId = z.int().positive();
 const incidentIds = z.array(z.string().regex(INCIDENT_ID)).max(10);
 

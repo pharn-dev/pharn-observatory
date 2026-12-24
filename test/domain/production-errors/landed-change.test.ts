@@ -37,7 +37,12 @@ describe("a landed change", () => {
     ["HEAD_SHA", change({ headSha: "A".repeat(40) })],
     ["BASE_SHA", change({ baseSha: undefined })],
     ["LANDED_AT", change({ landedAt: "yesterday" })],
+    ["LANDED_AT", change({ landedAt: "0000-01-01T00:00:00Z" })],
+    ["LANDED_AT", change({ landedAt: "0000-01-01T00:00:00+01:00" })],
+    ["LANDED_AT", change({ landedAt: "1970-01-01T00:00:00+01:00" })],
+    ["LANDED_AT", change({ landedAt: "9999-12-31T23:59:59-23:59" })],
     ["PULL_REQUEST_NUMBER", withPullRequest({ number: 0 })],
+    ["PULL_REQUEST_MERGED_AT", withPullRequest({ mergedAt: "9999-12-31T23:59:59-23:59" })],
     ["PULL_REQUEST_AUTHOR_KIND", withPullRequest({ authorKind: "someone" })],
     ["PULL_REQUEST_INCIDENT_IDS", withPullRequest({ incidentIds: ["a b"] })],
     ["PULL_REQUEST_INCIDENT_IDS", withPullRequest({ incidentIds: Array(11).fill("a") })],
@@ -57,12 +62,25 @@ describe("a landed change", () => {
     expect(check(body)).toBe(code);
   });
 
-  it.each(["a.ts", "src/a b/[id]/(x)/ł.ts", "..a/b..", ".github/ci.yml", "a\\b.ts", "a:b.ts", "é".repeat(512)])(
-    "may name the file %s",
-    (path) => {
-      expect(check(withFile({ path }))).toBeUndefined();
-    },
-  );
+  it.each([
+    ["1970-01-01T01:00:00+01:00", "1970-01-01T00:00:00.000Z"],
+    ["9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z"],
+  ])("may have landed at %s", (landedAt, inUtc) => {
+    expect(LANDED_CHANGE.parse(change({ landedAt })).landedAt).toEqual(new Date(inUtc));
+  });
+
+  it.each([
+    "a.ts",
+    "src/a b/[id]/(x)/ł.ts",
+    "..a/b..",
+    ".github/ci.yml",
+    "a\\b.ts",
+    "a:b.ts",
+    "a:b/c.ts",
+    "é".repeat(512),
+  ])("may name the file %s", (path) => {
+    expect(check(withFile({ path }))).toBeUndefined();
+  });
 
   it.each([
     "",
@@ -71,6 +89,9 @@ describe("a landed change", () => {
     "C:/Users/someone/a.ts",
     "\\\\host\\share\\a.ts",
     "file:///Users/someone/a.ts",
+    "file:/Users/someone/a.ts",
+    "file:\\Users\\someone\\a.ts",
+    "file:C:/Users/someone/a.ts",
     "https://host.example/a.ts",
     "src//a.ts",
     "src/",
